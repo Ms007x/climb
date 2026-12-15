@@ -23,7 +23,7 @@ while :; do
       --assign-public-ip true --ssh-authorized-keys-file ~/.ssh/oracle-climb.key.pub --query 'data.id' --raw-output 2>&1)
     if [[ $out == ocid1.instance* ]]; then id=$out; echo "$(date +%T) got $1 OCPU / $2 GB"; break 2; fi
     if grep -qi 'capacity' <<<"$out"; then echo "$(date +%T) no room for $1 OCPU / $2 GB"
-    elif grep -qiE 'TooManyRequests|timed out|InternalError|ServiceUnavailable' <<<"$out"; then echo "$(date +%T) slowed down by Oracle"; wait=180
+    elif grep -qiE 'TooManyRequests|timed out|InternalError|ServiceUnavailable' <<<"$out"; then echo "$(date +%T) slowed down by Oracle"; wait=180; n=$((n - 1))  # retry the same size
     else echo "$(date +%T) stopped, unexpected error:"; echo "$out" | tail -5; exit 1; fi
   done
   sleep "$wait"; wait=60
