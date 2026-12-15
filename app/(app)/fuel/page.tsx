@@ -1,0 +1,118 @@
+'use client';
+import { openEdit } from '@/components/Edit';
+import { useMemo, useRef } from 'react';
+import { act, supabase, useProfile, useRows, type Meal, type Water, useToday } from '@/lib/db';
+import { addDays, dayIndex, hhmm, startOfDay } from '@/lib/time';
+import { Bar, Card, Loading, PageHead, btnGhost } from '@/components/ui';
+import { openQuickAdd } from '@/components/QuickAdd';
+
+const MAIN = ['Breakfast', 'Lunch', 'Dinner'] as const;
+
+export default function Fuel() {
+  const today0 = useToday(); // re-read "today" when the date changes
+  // One save at a time: a double tap must not log a meal twice or take the glass count below zero.
+  const busy = useRef(false);
+  const once = async (...a: Parameters<typeof act>) => { if (busy.current) return; busy.current = true; try { await act(...a); } finally { busy.current = false; } };
+  const profile = useProfile();
+  const since = useMemo(() => addDays(startOfDay(), -29).toISOString(), [today0]);
+  const meals = useRows<Meal>('meals', { since, sinceCol: 'eaten_at', order: 'eaten_at' });
+  const water = useRows<Water>('water', { since: useMemo(() => startOfDay().toISOString(), [today0]), sinceCol: 'logged_at' });
+  if (!profile || !meals || !water) return <Loading />;
+
+  const from = addDays(startOfDay(), -29);
+  const today = meals.filter((m) => dayIndex(m.eaten_at, from) === 29);
+  const glasses = Math.max(water.reduce((a, w) => a + w.glasses, 0), 0);
+  const kcal = today.reduce((a, m) => a + (m.kcal ?? 0), 0);
+  const protein = today.reduce((a, m) => a + (m.protein ?? 0), 0);
+  const mainsEaten = MAIN.filter((k) => today.some((m) => m.kind === k)).length;
+
+  // Healthy streak: consecutive days with at least one meal and no junk, ending today (or yesterday).
+  const day = Array.from({ length: 30 }, (_, i) => meals.filter((m) => dayIndex(m.eaten_at, from) === i));
+  const clean = (i: number) => day[i].length > 0 && day[i].every((m) => m.healthy);
+  let streak = 0;
+  for (let i = day[29].length ? 29 : 28; i >= 0 && clean(i); i--) streak++;
+
+  const h = new Date().getHours();
+  const expected = h < 10 ? 0 : h < 15 ? 1 : h < 20 ? 2 : 3;
+  // Lamp: the first main meal that should have happened by now, else water if it's behind, else the meals card.
+  const missed = MAIN.slice(0, expected).find((k) => !today.some((m) => m.kind === k));
+  const thirsty = h > 15 && glasses < profile.water_goal / 2;
+  const line = glasses >= profile.water_goal && mainsEaten === 3 ? 'Fully fuelled. Strong day.' : 'Fuel’s holding. Keep it steady.';
+
+  const log = (kind: string, healthy: boolean) => {
+    const id = crypto.randomUUID();
+    return once(supabase.from('meals').insert({ id, kind, healthy }), `${kind} logged`, () => supabase.from('meals').delete().eq('id', id));
+  };
+
+  return (
+    <div className="mx-auto max-w-2xl">
+      <PageHead title="Fuel" sub={streak ? `${streak} healthy ${streak === 1 ? 'day' : 'days'} in a row.` : 'Log what you eat. Healthy days build a streak.'} />
+
+      <Card className="mt-4" label="Meals today" lamp={!missed && !thirsty} say={line}>
+        <b>Meals today</b>
+        <ul className="mt-1">
+          {MAIN.map((k) => {
+            const m = today.find((x) => x.kind === k);
+            return (
+              <li key={k} data-lamp={k === missed ? '' : undefined}
+                data-say={m ? `${k} is logged${m.kcal ? ', ' + m.kcal + ' kcal' : ''}. ${m.healthy ? 'Good fuel.' : 'Junk happens. Make the next one real.'}` : k === missed ? `No ${k.toLowerCase()} yet. Running on empty, eat something real.` : `${k} comes later. Tap when you've eaten.`}
+                className="flex min-h-16 flex-wrap items-center gap-2 border-b border-sky py-2 last:border-0">
+                <button disabled={!m} onClick={() => m && openEdit({ meal: m })} aria-label={m ? `Edit ${k}` : undefined} className="min-w-0 flex-1 text-left">
+                  <b className="block">{k}</b>
+                  <span className="text-sm text-ink2">{m ? `${hhmm(m.eaten_at)}${m.note ? ', ' + m.note : ''}${m.kcal ? ', ' + m.kcal + ' kcal' : ''}${m.protein ? ', ' + m.protein + ' g protein' : ''}` : 'Not yet'}</span>
+                </button>
+                {m ? (
+                  <>
+                    <div role="group" aria-label={`${k}: healthy or junk`} className="flex rounded-full bg-sky p-1">
+                      {[true, false].map((v) => (
+                        <button key={String(v)} aria-pressed={m.healthy === v} onClick={() => act(supabase.from('meals').update({ healthy: v }).eq('id', m.id))}
+                          className={`min-h-9 rounded-full px-3 text-sm font-bold ${m.healthy === v ? (v ? 'bg-granite text-snow' : 'bg-summit text-snow') : 'text-ink2'}`}>{v ? 'Healthy' : 'Junk'}</button>
+                      ))}
+                    </div>
+                    <button onClick={() => act(supabase.from('meals').delete().eq('id', m.id), `${k} removed`, () => supabase.from('meals').insert(m))} aria-label={`Undo ${k}`} className="min-h-11 px-1 text-sm text-ink3 underline">Undo</button>
+                  </>
+                ) : (
+                  <div className="flex gap-1.5">
+                    <button onClick={() => log(k, true)} className={btnGhost}>Ate healthy</button>
+                    <button onClick={() => log(k, false)} className={btnGhost + ' !border-line'}>Junk</button>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        {today.filter((m) => m.kind === 'Snack').length > 0 && (
+          <p className="mt-2 flex flex-wrap items-center gap-x-1 text-sm text-ink2">Snacks:{today.filter((m) => m.kind === 'Snack').map((m) => (
+            <button key={m.id} onClick={() => openEdit({ meal: m })} aria-label={`Edit snack ${m.note ?? ''}`} className="min-h-9 underline">{m.note || (m.healthy ? 'healthy' : 'junk')}</button>))}</p>
+        )}
+        <button onClick={() => openQuickAdd('Meal')} className="mt-2 min-h-11 text-sm font-bold underline underline-offset-4">Log with details (kcal, protein)</button>
+      </Card>
+
+      <div className="mt-3 grid gap-3 md:grid-cols-2">
+        <Card label="Water" lamp={!missed && thirsty} say={glasses >= profile.water_goal ? 'Water done for today.' : `${glasses} of ${profile.water_goal} glasses. ${profile.water_goal - glasses} more before bed.`}>
+          <div className="flex items-baseline justify-between"><b>Water</b><span className="sign text-[26px]">{glasses} of {profile.water_goal}</span></div>
+          <div className="mt-3 flex items-end gap-4">
+            <svg width="56" height="110" viewBox="0 0 56 110" role="img" aria-label={`${glasses} of ${profile.water_goal} glasses`}>
+              <defs><clipPath id="bottle"><path d="M18 4h20v12l8 10v78a4 4 0 0 1-4 4H14a4 4 0 0 1-4-4V26l8-10z" /></clipPath></defs>
+              <path d="M18 4h20v12l8 10v78a4 4 0 0 1-4 4H14a4 4 0 0 1-4-4V26l8-10z" fill="var(--color-sky)" />
+              <rect clipPath="url(#bottle)" x="0" width="56" height="110" y={108 - Math.min(glasses / profile.water_goal, 1) * 84} fill="var(--color-water)" className="transition-[y] duration-700" />
+              <path d="M18 4h20v12l8 10v78a4 4 0 0 1-4 4H14a4 4 0 0 1-4-4V26l8-10z" fill="none" stroke="var(--color-granite)" strokeWidth="2" strokeLinejoin="round" />
+            </svg>
+            <div className="flex flex-1 flex-col gap-2">
+              <button onClick={() => once(supabase.from('water').insert({ glasses: 1 }))} className="press min-h-12 rounded-full bg-water font-bold text-[#141B2D]">Add a glass</button>
+              {glasses > 0 && <button onClick={() => once(supabase.from('water').insert({ glasses: -1 }))} className="min-h-11 text-sm text-ink2 underline">Remove one</button>}
+            </div>
+          </div>
+        </Card>
+        <Card label="Calories and protein">
+          <b>Calories and protein</b>
+          <div className="mt-3 flex justify-between text-sm"><span>Calories</span><b>{kcal.toLocaleString('en-US')} / {profile.kcal_goal.toLocaleString('en-US')}</b></div>
+          <div className="mt-1.5"><Bar value={kcal} max={profile.kcal_goal} color={kcal > profile.kcal_goal ? 'var(--color-summit)' : 'var(--color-granite)'} label={`${kcal} of ${profile.kcal_goal} kcal`} /></div>
+          <div className="mt-4 flex justify-between text-sm"><span>Protein</span><b>{protein} / {profile.protein_goal} g</b></div>
+          <div className="mt-1.5"><Bar value={protein} max={profile.protein_goal} label={`${protein} of ${profile.protein_goal} grams of protein`} /></div>
+          <p className="mt-3 text-[13px] text-ink2">Counts meals logged with numbers, like “lunch 600 kcal 30g protein”.</p>
+        </Card>
+      </div>
+    </div>
+  );
+}

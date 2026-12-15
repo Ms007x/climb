@@ -1,0 +1,48 @@
+# Added on top of Supabase's own docker-compose.yml (see COMPOSE_FILE in ~/supabase/.env).
+# Paths are relative to ~/supabase, so ../climb is the app folder uploaded next to it.
+services:
+  # Only Caddy faces the internet: the API gateway and the database stay on the private network.
+  api-gw:
+    ports: !reset []
+  supavisor:
+    ports: !reset []
+
+  climb:
+    container_name: climb-app
+    image: node:22-bookworm-slim
+    restart: unless-stopped
+    working_dir: /app
+    volumes:
+      - ../climb:/app
+    environment:
+      NODE_ENV: production
+    command: ["npx", "next", "start", "-H", "0.0.0.0", "-p", "3000"]
+
+  caddy:
+    container_name: climb-caddy
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      PROXY_DOMAIN: ${PROXY_DOMAIN}
+    volumes:
+      - ../climb/deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      default:
+        # The app and the database's reminder cron call https://<domain> and land on Caddy directly.
+        aliases:
+          - ${PROXY_DOMAIN}
+    depends_on:
+      api-gw:
+        condition: service_healthy
+      climb:
+        condition: service_started
+
+volumes:
+  caddy_data:
+  caddy_config:

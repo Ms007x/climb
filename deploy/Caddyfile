@@ -1,0 +1,27 @@
+# One domain for everything; Caddy gets and renews the HTTPS certificate by itself.
+{$PROXY_DOMAIN} {
+	encode zstd gzip
+	request_body {
+		max_size 1MB
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+	}
+
+	# Supabase: sign-in, data, live updates. The dashboard (Studio) is not exposed.
+	@supabase path /auth/v1/* /rest/v1/* /realtime/v1/* /storage/v1/*
+	handle @supabase {
+		reverse_proxy api-gw:8000
+	}
+
+	# Everything else is the app.
+	handle {
+		reverse_proxy climb:3000
+	}
+
+	header -server
+}
