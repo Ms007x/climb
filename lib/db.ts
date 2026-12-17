@@ -8,7 +8,7 @@ export const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, proc
 export type Profile = {
   id: string; daily_goal_min: number; monthly_climb_m: number; kcal_goal: number; protein_goal: number;
   water_goal: number; saving_target: number; currency: string; monthly_income: number | null; time_zone: string;
-  full_name: string | null; dob: string | null; height_cm: number | null; goal_weight_kg: number | null; avatar: string | null;
+  full_name: string | null; dob: string | null; height_cm: number | null; goal_weight_kg: number | null; avatar: string | null; health_key_hash: string | null;
 };
 export type Task = { id: string; title: string; area: string; due_at: string | null; remind_at: string | null; done_at: string | null; created_at: string; repeat: Repeat | null };
 export type Repeat = 'daily' | 'weekdays' | 'weekly' | 'monthly';
@@ -24,6 +24,7 @@ export type Deposit = { id: string; goal_id: string | null; amount: number; crea
 export type Meal = { id: string; kind: 'Breakfast' | 'Lunch' | 'Dinner' | 'Snack'; healthy: boolean; kcal: number | null; protein: number | null; note: string | null; eaten_at: string };
 export type Water = { id: string; glasses: number; logged_at: string };
 export type Weight = { id: string; kg: number; at: string };
+export type HealthDay = { day: string; steps: number | null; sleep_min: number | null; resting_hr: number | null; active_kcal: number | null };
 
 const CHANGED = 'climb:changed';
 const TOAST = 'climb:toast';

@@ -22,7 +22,7 @@ export async function dayFacts(db: Db, tz: number) {
   const iso = (t: number) => new Date(t).toISOString();
   const hm = (s: string) => new Date(new Date(s).getTime() - tz * 6e4).toISOString().slice(11, 16);
   const monthStart = (() => { const d = new Date(midnight - tz * 6e4); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) + tz * 6e4; })();
-  const [p, t, b, s, e, bu, m, w, kg] = await Promise.all([
+  const [p, t, b, s, e, bu, m, w, kg, hd] = await Promise.all([
     db.from('profiles').select('full_name,currency,daily_goal_min,kcal_goal,water_goal,goal_weight_kg').single(),
     db.from('tasks').select('title,due_at').is('done_at', null).lt('due_at', iso(midnight + DAY)).order('due_at').limit(8),
     db.from('blocks').select('title,starts_at').gte('starts_at', iso(midnight)).lt('starts_at', iso(midnight + DAY)).order('starts_at').limit(6),
@@ -32,8 +32,9 @@ export async function dayFacts(db: Db, tz: number) {
     db.from('meals').select('healthy,kcal').gte('eaten_at', iso(midnight - DAY)).lt('eaten_at', iso(midnight)),
     db.from('water').select('glasses').gte('logged_at', iso(midnight - DAY)).lt('logged_at', iso(midnight)),
     db.from('weights').select('kg').order('at', { ascending: false }).limit(1),
+    db.from('health_days').select('steps,sleep_min').order('day', { ascending: false }).limit(1),
   ]);
-  if ([p, t, b, s, e, bu, m, w, kg].some((r) => r.error)) return null;
+  if ([p, t, b, s, e, bu, m, w, kg, hd].some((r) => r.error)) return null;
   const pr = p.data!;
   const overdue = t.data!.filter((x) => new Date(x.due_at).getTime() < midnight), dueToday = t.data!.filter((x) => new Date(x.due_at).getTime() >= midnight);
   const yesterdayMin = sum(s.data!.filter((x) => new Date(x.started_at).getTime() < midnight), (x) => x.minutes);
@@ -48,6 +49,7 @@ export async function dayFacts(db: Db, tz: number) {
     `Study yesterday: ${yesterdayMin} of ${pr.daily_goal_min} min goal (${yesterdayMin >= pr.daily_goal_min ? 'goal met' : `${pr.daily_goal_min - yesterdayMin} min short`}).`,
     `Spent this month so far: ${cur}${Math.round(spent)} in total${budget ? ` of ${cur}${Math.round(budget)} budgeted (${spent > budget ? 'over budget' : 'within budget'})` : ''}.`,
     m.data!.length ? `Yesterday's food: ${m.data!.length} meals, ${m.data!.filter((x) => x.healthy).length} healthy, ${sum(m.data!, (x) => x.kcal ?? 0)} of ${pr.kcal_goal} kcal; water ${sum(w.data!, (x) => x.glasses)} of ${pr.water_goal}.` : '',
+    hd.data!.length ? `Watch, latest day: ${hd.data![0].steps ?? '?'} steps, ${hd.data![0].sleep_min != null ? (hd.data![0].sleep_min / 60).toFixed(1) + ' h sleep' : 'sleep not recorded'}.` : '',
     kg.data!.length ? `Weight ${+kg.data![0].kg} kg${pr.goal_weight_kg != null ? `, goal ${+pr.goal_weight_kg} kg` : ''}.` : '',
   ].filter(Boolean).join('\n');
 }

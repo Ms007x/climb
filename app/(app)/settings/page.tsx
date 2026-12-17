@@ -75,6 +75,43 @@ function ProfileCard({ profile }: { profile: Profile }) {
   );
 }
 
+// Watch sync: an iPhone Shortcut posts Apple Health data (from the Fastrack app) with this key.
+// The key is shown once; only its SHA-256 is saved, so it can't be read back from the database.
+function WatchSync({ profile }: { profile: Profile }) {
+  const [key, setKey] = useState<string | null>(null);
+  const url = (typeof location !== 'undefined' ? location.origin : '') + '/api/health';
+  async function make() {
+    const k = Array.from(crypto.getRandomValues(new Uint8Array(24)), (b) => b.toString(16).padStart(2, '0')).join('');
+    const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(k))), (b) => b.toString(16).padStart(2, '0')).join('');
+    if (await act(supabase.from('profiles').update({ health_key_hash: hash }).eq('id', profile.id), 'New sync key made. Copy it into your Shortcut.')) setKey(k);
+  }
+  const off = () => act(supabase.from('profiles').update({ health_key_hash: null }).eq('id', profile.id), 'Watch sync turned off').then(() => setKey(null));
+  const copy = (t: string, what: string) => navigator.clipboard.writeText(t).then(() => toast(what + ' copied'), () => toast('Couldn’t copy. Select it and copy by hand.'));
+  return (
+    <Card className="mt-3" label="Watch sync">
+      <b className="text-[17px]">Watch sync</b>
+      <p className="mt-1 text-[15px] text-ink2">Brings steps, sleep, resting heart rate and weight from Apple Health (your Fastrack app syncs there) into Climb, through an iPhone Shortcut.</p>
+      {key ? (
+        <div className="mt-3 rounded-2xl bg-sky p-3">
+          <p className="text-sm font-bold">Your sync key (shown once)</p>
+          <code className="mt-1 block break-all text-[13px]">{key}</code>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button onClick={() => copy(key, 'Key')} className={btnGhost}>Copy key</button>
+            <button onClick={() => copy(url, 'Address')} className={btnGhost}>Copy address</button>
+          </div>
+          <p className="mt-2 text-[13px] text-ink2">In the Shortcut, send a POST to {url} with the header Authorization: Bearer and this key.</p>
+        </div>
+      ) : (
+        <p className="mt-2 text-sm text-ink2">{profile.health_key_hash ? 'Sync is on. Making a new key stops the old one working.' : 'Make a key, then set up the Shortcut.'}</p>
+      )}
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button onClick={make} className={btnCls}>{profile.health_key_hash ? 'Make a new key' : 'Make a sync key'}</button>
+        {profile.health_key_hash && <button onClick={off} className={btnGhost}>Turn off</button>}
+      </div>
+    </Card>
+  );
+}
+
 const FEATURE: Record<string, string> = { brief: 'Daily brief', review: 'Weekly review', meal: 'Meal guesses' };
 
 // Tokens the AI used today, from the AI log (every answer records what it cost). Coach answers have no feature tag.
@@ -197,6 +234,7 @@ export default function Settings() {
         </Card>
       </form>
 
+      <WatchSync profile={profile} />
       <AiToday />
 
       {!isNative() && <Card className="mt-3" label="Install">

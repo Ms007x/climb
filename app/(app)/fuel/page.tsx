@@ -2,11 +2,12 @@
 import { openEdit } from '@/components/Edit';
 import Link from 'next/link';
 import { useMemo, useRef, useState } from 'react';
-import { act, supabase, toast, useProfile, useRows, type Meal, type Water, type Weight, useToday, type Profile } from '@/lib/db';
+import { act, supabase, toast, useProfile, useRows, type Meal, type Water, type Weight, useToday, type Profile, type HealthDay } from '@/lib/db';
 import { addDays, dayIndex, hhmm, startOfDay } from '@/lib/time';
 import { Bar, Card, Loading, PageHead, btnGhost } from '@/components/ui';
 import { openQuickAdd } from '@/components/QuickAdd';
 import { askAi } from '@/lib/askAi';
+import { outlook, trend } from '@/lib/weight';
 
 const MAIN = ['Breakfast', 'Lunch', 'Dinner'] as const;
 const kgs = (n: number) => `${Math.round(n * 10) / 10} kg`;
@@ -38,17 +39,64 @@ function DescribeMeal({ today }: { today: Meal[] }) {
   );
 }
 
-// Weigh-ins: the first one is the start line, the latest is now, the goal comes from Settings.
+// Watch data (Apple Health via the Shortcut): the latest day, plus a 7-day step average. Hidden until the first sync.
+function ActivityCard() {
+  const days = useRows<HealthDay>('health_days', { order: 'day' });
+  if (!days?.length) return null;
+  const last = days.at(-1)!, week = days.slice(-7).filter((d) => d.steps != null);
+  const avg = week.length ? Math.round(week.reduce((a, d) => a + d.steps!, 0) / week.length) : null;
+  const today = new Date().toLocaleDateString('en-CA');
+  const when = last.day === today ? 'Today' : new Date(last.day + 'T12:00').toLocaleDateString(undefined, { weekday: 'long' });
+  const sleep = last.sleep_min != null ? `${Math.floor(last.sleep_min / 60)} h ${last.sleep_min % 60} min` : null;
+  const say = last.steps != null && last.steps < 4000 ? 'Low steps so far. A 15-minute walk adds about 2,000.' : sleep && last.sleep_min! < 360 ? 'Short sleep. Go easy and get to bed earlier tonight.' : 'Moving well. Keep it up.';
+  return (
+    <Card className="mt-3" label="Activity" say={say}>
+      <div className="flex items-baseline justify-between"><b>Activity</b><span className="text-sm text-ink2">{when}, from your watch</span></div>
+      <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+        {[[last.steps?.toLocaleString('en-IN') ?? '–', 'steps'], [sleep ?? '–', 'sleep'], [last.resting_hr ? `${last.resting_hr}` : '–', 'resting bpm']].map(([v, k]) => (
+          <div key={k} className="rounded-2xl bg-sky px-2 py-3"><div className="sign text-[22px]">{v}</div><div className="text-[13px] text-ink2">{k}</div></div>
+        ))}
+      </div>
+      {(week.length > 1 || last.active_kcal) && <p className="mt-2 text-sm text-ink2">{[week.length > 1 && avg != null && `${avg.toLocaleString('en-IN')} steps a day over the last ${week.length} days`, last.active_kcal && `${last.active_kcal} active kcal`].filter(Boolean).join(' · ')}</p>}
+    </Card>
+  );
+}
+
+// Weigh-ins drawn as dots, the smoothed trend as a line, the goal as a dashed line. Last 90 days.
+function WeightChart({ rows, goal }: { rows: { at: string; kg: number; trend: number }[]; goal: number | null }) {
+  const W = 320, H = 120, P = 6;
+  const shown = rows.filter((r) => Date.now() - new Date(r.at).getTime() < 90 * 864e5);
+  if (shown.length < 2) return null;
+  const t0 = new Date(shown[0].at).getTime(), t1 = new Date(shown.at(-1)!.at).getTime();
+  const ys = [...shown.flatMap((r) => [r.kg, r.trend]), ...(goal != null ? [goal] : [])];
+  const lo = Math.min(...ys) - 0.5, hi = Math.max(...ys) + 0.5;
+  const x = (at: string) => P + ((new Date(at).getTime() - t0) / Math.max(t1 - t0, 1)) * (W - 2 * P);
+  const y = (kg: number) => P + ((hi - kg) / (hi - lo)) * (H - 2 * P);
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="mt-3 w-full" role="img" aria-label={`Weight over ${shown.length} weigh-ins, trend ${shown.at(-1)!.trend} kg`}>
+      {goal != null && <line x1={P} x2={W - P} y1={y(goal)} y2={y(goal)} stroke="var(--color-summit)" strokeWidth="1.5" strokeDasharray="5 4" />}
+      {shown.map((r) => <circle key={r.at} cx={x(r.at)} cy={y(r.kg)} r="2.5" fill="var(--color-ink3)" />)}
+      <polyline points={shown.map((r) => `${x(r.at)},${y(r.trend)}`).join(' ')} fill="none" stroke="var(--color-lamp)" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+// Smart tracking: decisions use the trend, not one morning's number (water swings it by a kilo).
 function WeightCard({ profile }: { profile: Profile }) {
   const all = useRows<Weight>('weights', { order: 'at' });
   const [kg, setKg] = useState('');
   if (!all) return null;
-  const first = all[0], last = all[all.length - 1], goal = profile.goal_weight_kg;
-  const toGo = last && goal != null ? Math.round((last.kg - goal) * 10) / 10 : null;
-  const lost = first && last ? Math.round((first.kg - last.kg) * 10) / 10 : 0;
-  const bmi = last && profile.height_cm ? last.kg / (profile.height_cm / 100) ** 2 : null;
-  const say = !last ? 'Step on the scale and log it. That’s your base camp.' : toGo == null ? 'Set a goal weight in Settings and I’ll track the way down.'
-    : toGo <= 0 ? 'Goal weight reached. Hold the line.' : `${kgs(toGo)} to go.${lost > 0 ? ` Down ${kgs(lost)} so far.` : ''}`;
+  const goal = profile.goal_weight_kg, last = all.at(-1);
+  const rows = trend(all), o = outlook(all, goal);
+  const bmi = o && profile.height_cm ? o.trend / (profile.height_cm / 100) ** 2 : null;
+  const date = (d: Date) => d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(d.getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) });
+  const pace = !o || o.rate == null ? null : o.rate < -0.05 ? `Losing ${kgs(-o.rate)} a week` : o.rate > 0.05 ? `Gaining ${kgs(o.rate)} a week` : 'Holding steady';
+  const say = !o ? 'Step on the scale and log it. That’s your base camp.'
+    : o.reached ? 'Goal weight reached. Hold the line.'
+    : o.tooFast ? 'You’re dropping faster than 1% a week. Eat a bit more protein and don’t crash it.'
+    : o.eta ? `${kgs(o.toGo!)} to go. At this pace you’re there around ${date(o.eta)}.`
+    : o.toGo != null ? `${kgs(o.toGo)} to go. Weigh in a few times a week and I’ll work out your pace.`
+    : 'Set a goal weight in Settings and I’ll track the way down.';
 
   async function log(e: React.FormEvent) {
     e.preventDefault();
@@ -61,17 +109,16 @@ function WeightCard({ profile }: { profile: Profile }) {
   return (
     <Card className="mt-3" label="Weight" say={say}>
       <div className="flex items-baseline justify-between gap-2"><b>Weight</b><span className="sign text-[26px]">{last ? kgs(last.kg) : 'Not logged'}</span></div>
-      {last && goal != null && first.kg > goal && (
-        <div className="mt-3">
-          <div className="mb-1.5 flex justify-between text-sm text-ink2"><span>Start {kgs(first.kg)}</span><span>Goal {kgs(goal)}</span></div>
-          <Bar value={Math.max(first.kg - last.kg, 0)} max={first.kg - goal} label={`${kgs(Math.max(lost, 0))} of ${kgs(first.kg - goal)} lost`} />
-        </div>
+      {o && <p className="text-right text-sm text-ink2">trend {kgs(o.trend)}</p>}
+      <WeightChart rows={rows} goal={goal} />
+      {o && (
+        <p className={`mt-2 text-sm ${o.tooFast ? 'font-bold text-summit' : 'text-ink2'}`}>
+          {[o.reached ? 'Goal reached' : o.toGo != null ? `${kgs(o.toGo)} to go` : null,
+            pace, o.tooFast ? 'faster than 1% a week' : o.eta ? `goal around ${date(o.eta)}` : null,
+            bmi != null ? `BMI ${bmi.toFixed(1)}` : null].filter(Boolean).join(' · ')}
+          {goal == null && <> · <Link href="/settings" className="underline">Set a goal weight</Link></>}
+        </p>
       )}
-      <p className="mt-2 text-sm text-ink2">
-        {toGo != null ? (toGo > 0 ? `${kgs(toGo)} to go` : 'Goal reached') : <Link href="/settings" className="underline">Set a goal weight</Link>}
-        {bmi != null && ` · BMI ${bmi.toFixed(1)}`}
-        {last && ` · last ${new Date(last.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}`}
-      </p>
       <form onSubmit={log} className="mt-3 flex gap-2">
         <input type="number" required min={20} max={400} step="any" inputMode="decimal" value={kg} onChange={(e) => setKg(e.target.value)} placeholder="Today’s weight (kg)" aria-label="Today’s weight in kg" className="h-12 min-w-0 flex-1 rounded-2xl border-[1.5px] border-line bg-card px-4 text-granite placeholder:text-ink3" />
         <button className={btnGhost}>Log</button>
@@ -187,6 +234,7 @@ export default function Fuel() {
         </Card>
       </div>
       <WeightCard profile={profile} />
+      <ActivityCard />
     </div>
   );
 }
