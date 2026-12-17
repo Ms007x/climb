@@ -1,12 +1,56 @@
 'use client';
 import { openEdit } from '@/components/Edit';
-import { useMemo, useRef } from 'react';
-import { act, supabase, useProfile, useRows, type Meal, type Water, useToday } from '@/lib/db';
+import Link from 'next/link';
+import { useMemo, useRef, useState } from 'react';
+import { act, supabase, useProfile, useRows, type Meal, type Water, type Weight, useToday, type Profile } from '@/lib/db';
 import { addDays, dayIndex, hhmm, startOfDay } from '@/lib/time';
 import { Bar, Card, Loading, PageHead, btnGhost } from '@/components/ui';
 import { openQuickAdd } from '@/components/QuickAdd';
 
 const MAIN = ['Breakfast', 'Lunch', 'Dinner'] as const;
+const kgs = (n: number) => `${Math.round(n * 10) / 10} kg`;
+
+// Weigh-ins: the first one is the start line, the latest is now, the goal comes from Settings.
+function WeightCard({ profile }: { profile: Profile }) {
+  const all = useRows<Weight>('weights', { order: 'at' });
+  const [kg, setKg] = useState('');
+  if (!all) return null;
+  const first = all[0], last = all[all.length - 1], goal = profile.goal_weight_kg;
+  const toGo = last && goal != null ? Math.round((last.kg - goal) * 10) / 10 : null;
+  const lost = first && last ? Math.round((first.kg - last.kg) * 10) / 10 : 0;
+  const bmi = last && profile.height_cm ? last.kg / (profile.height_cm / 100) ** 2 : null;
+  const say = !last ? 'Step on the scale and log it. That’s your base camp.' : toGo == null ? 'Set a goal weight in Settings and I’ll track the way down.'
+    : toGo <= 0 ? 'Goal weight reached. Hold the line.' : `${kgs(toGo)} to go.${lost > 0 ? ` Down ${kgs(lost)} so far.` : ''}`;
+
+  async function log(e: React.FormEvent) {
+    e.preventDefault();
+    const v = Math.round(+kg * 10) / 10;
+    if (!(v >= 20 && v <= 400)) return;
+    const id = crypto.randomUUID();
+    if (await act(supabase.from('weights').insert({ id, kg: v }), 'Weight logged', () => supabase.from('weights').delete().eq('id', id))) setKg('');
+  }
+
+  return (
+    <Card className="mt-3" label="Weight" say={say}>
+      <div className="flex items-baseline justify-between gap-2"><b>Weight</b><span className="sign text-[26px]">{last ? kgs(last.kg) : 'Not logged'}</span></div>
+      {last && goal != null && first.kg > goal && (
+        <div className="mt-3">
+          <div className="mb-1.5 flex justify-between text-sm text-ink2"><span>Start {kgs(first.kg)}</span><span>Goal {kgs(goal)}</span></div>
+          <Bar value={Math.max(first.kg - last.kg, 0)} max={first.kg - goal} label={`${kgs(Math.max(lost, 0))} of ${kgs(first.kg - goal)} lost`} />
+        </div>
+      )}
+      <p className="mt-2 text-sm text-ink2">
+        {toGo != null ? (toGo > 0 ? `${kgs(toGo)} to go` : 'Goal reached') : <Link href="/settings" className="underline">Set a goal weight</Link>}
+        {bmi != null && ` · BMI ${bmi.toFixed(1)}`}
+        {last && ` · last ${new Date(last.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}`}
+      </p>
+      <form onSubmit={log} className="mt-3 flex gap-2">
+        <input type="number" required min={20} max={400} step="any" inputMode="decimal" value={kg} onChange={(e) => setKg(e.target.value)} placeholder="Today’s weight (kg)" aria-label="Today’s weight in kg" className="h-12 min-w-0 flex-1 rounded-2xl border-[1.5px] border-line bg-card px-4 text-granite placeholder:text-ink3" />
+        <button className={btnGhost}>Log</button>
+      </form>
+    </Card>
+  );
+}
 
 export default function Fuel() {
   const today0 = useToday(); // re-read "today" when the date changes
@@ -113,6 +157,7 @@ export default function Fuel() {
           <p className="mt-3 text-[13px] text-ink2">Counts meals logged with numbers, like “lunch 600 kcal 30g protein”.</p>
         </Card>
       </div>
+      <WeightCard profile={profile} />
     </div>
   );
 }

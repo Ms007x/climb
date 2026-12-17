@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { act, supabase, toast, useProfile, type Profile } from '@/lib/db';
 import { askReminders, isNative, remindersAllowed } from '@/lib/native';
 import { Card, Field, Loading, PageHead, btnCls, btnGhost, inputCls } from '@/components/ui';
+import { ageFrom } from '@/lib/time';
 
 const GOALS: [keyof Profile, string][] = [
   ['daily_goal_min', 'Study minutes a day'], ['monthly_climb_m', 'Metres a month (summit)'], ['kcal_goal', 'Calories a day'],
@@ -10,6 +11,68 @@ const GOALS: [keyof Profile, string][] = [
 ];
 // Upper limits that still make sense (and fit the database); a huge water goal would freeze Today.
 const MAX: Partial<Record<keyof Profile, number>> = { daily_goal_min: 1440, monthly_climb_m: 50000, kcal_goal: 20000, protein_goal: 1000, water_goal: 40, saving_target: 1e9 };
+
+// Crop to a square and shrink to 160 px, so the photo is ~10 KB and syncs with the profile row.
+function shrink(file: File): Promise<string> {
+  return new Promise((ok, fail) => {
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement('canvas'); c.width = c.height = 160;
+      const side = Math.min(img.width, img.height);
+      c.getContext('2d')!.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 160, 160);
+      URL.revokeObjectURL(img.src); ok(c.toDataURL('image/jpeg', 0.8));
+    };
+    img.onerror = () => fail(new Error('That file isn’t a photo this device can read.'));
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+function ProfileCard({ profile }: { profile: Profile }) {
+  const [f, setF] = useState({ full_name: '', dob: '', height_cm: '', goal_weight_kg: '' });
+  useEffect(() => setF({ full_name: profile.full_name ?? '', dob: profile.dob ?? '', height_cm: profile.height_cm == null ? '' : String(profile.height_cm), goal_weight_kg: profile.goal_weight_kg == null ? '' : String(profile.goal_weight_kg) }), [profile.id]); // eslint-disable-line react-hooks/exhaustive-deps -- fill once: a background sync (time zone) must not wipe typing
+  const num = (v: string) => (v === '' ? null : Math.round(+v * 10) / 10);
+  const today = new Date().toLocaleDateString('en-CA');
+  const age = f.dob && f.dob <= today ? ageFrom(f.dob) : null;
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    const before = { full_name: profile.full_name, dob: profile.dob, height_cm: profile.height_cm, goal_weight_kg: profile.goal_weight_kg };
+    await act(supabase.from('profiles').update({ full_name: f.full_name.trim() || null, dob: f.dob || null, height_cm: num(f.height_cm), goal_weight_kg: num(f.goal_weight_kg) }).eq('id', profile.id),
+      'Profile saved', () => supabase.from('profiles').update(before).eq('id', profile.id));
+  }
+  async function photo(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]; e.target.value = '';
+    if (!file) return;
+    try {
+      const before = profile.avatar;
+      await act(supabase.from('profiles').update({ avatar: await shrink(file) }).eq('id', profile.id), 'Photo saved', () => supabase.from('profiles').update({ avatar: before }).eq('id', profile.id));
+    } catch (err) { toast((err as Error).message); }
+  }
+  const removePhoto = () => { const before = profile.avatar; act(supabase.from('profiles').update({ avatar: null }).eq('id', profile.id), 'Photo removed', () => supabase.from('profiles').update({ avatar: before }).eq('id', profile.id)); };
+
+  return (
+    <form onSubmit={save}>
+      <Card className="mt-4" label="Profile" say={profile.full_name ? `Hey ${profile.full_name.split(' ')[0]}. Good to see you on the rope.` : 'Tell me who’s climbing. All of this is optional.'}>
+        <div className="flex items-center gap-4">
+          {profile.avatar
+            ? <img src={profile.avatar} alt="Your photo" className="size-16 rounded-full object-cover" />
+            : <span aria-hidden="true" className="sign flex size-16 items-center justify-center rounded-full bg-sky text-2xl">{(profile.full_name || '?').trim()[0]?.toUpperCase()}</span>}
+          <div className="flex flex-wrap gap-2">
+            <label className={btnGhost + ' cursor-pointer'}>{profile.avatar ? 'Change photo' : 'Add photo'}<input type="file" accept="image/*" onChange={photo} className="sr-only" /></label>
+            {profile.avatar && <button type="button" onClick={removePhoto} className="min-h-11 px-1 text-sm text-ink3 underline">Remove</button>}
+          </div>
+        </div>
+        <div className="mt-4 grid grid-cols-2 gap-3">
+          <div className="col-span-2"><Field label="Name"><input value={f.full_name} maxLength={80} autoComplete="name" placeholder="Optional" onChange={(e) => setF({ ...f, full_name: e.target.value })} className={inputCls} /></Field></div>
+          <Field label={age != null ? `Date of birth (age ${age})` : 'Date of birth'}><input type="date" value={f.dob} min="1900-01-01" max={today} onChange={(e) => setF({ ...f, dob: e.target.value })} className={inputCls} /></Field>
+          <Field label="Height (cm)"><input type="number" min={50} max={272} step="any" inputMode="decimal" value={f.height_cm} placeholder="Optional" onChange={(e) => setF({ ...f, height_cm: e.target.value })} className={inputCls} /></Field>
+          <Field label="Goal weight (kg)"><input type="number" min={20} max={400} step="any" inputMode="decimal" value={f.goal_weight_kg} placeholder="Optional" onChange={(e) => setF({ ...f, goal_weight_kg: e.target.value })} className={inputCls} /></Field>
+        </div>
+        <button className={btnCls + ' mt-4 w-full'}>Save profile</button>
+      </Card>
+    </form>
+  );
+}
 
 function b64ToBytes(b64: string) {
   const s = atob((b64 + '='.repeat((4 - (b64.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/'));
@@ -23,7 +86,7 @@ export default function Settings() {
 
   useEffect(() => {
     if (profile) setForm(Object.fromEntries([...GOALS.map(([k]) => [k, String(profile[k])]), ['currency', profile.currency], ['monthly_income', profile.monthly_income == null ? '' : String(profile.monthly_income)]]));
-  }, [profile]);
+  }, [profile?.id]); // eslint-disable-line react-hooks/exhaustive-deps -- fill once: a background sync must not wipe typing
 
   useEffect(() => {
     if (isNative()) { remindersAllowed().then((ok) => setPush(ok ? 'on' : 'off')); return; }
@@ -72,8 +135,9 @@ export default function Settings() {
   return (
     <div className="mx-auto max-w-2xl">
       <PageHead back="/" title="Settings" />
+      <ProfileCard profile={profile} />
 
-      <Card className="mt-4" label="Notifications" lamp={push === 'off'} say={push === 'on' ? 'Notifications are on. I’ll nudge you when things are due.' : 'Turn on notifications and I can nudge you when things are due.'}>
+      <Card className="mt-3" label="Notifications" lamp={push === 'off'} say={push === 'on' ? 'Notifications are on. I’ll nudge you when things are due.' : 'Turn on notifications and I can nudge you when things are due.'}>
         <b className="text-[17px]">Notifications</b>
         <p className="mt-1 text-[15px] text-ink2">
           {{ unsupported: 'This browser can’t receive push notifications.', install: 'On iPhone, add Climb to your Home Screen first: tap Share, then “Add to Home Screen”. Open it from there and come back here.',

@@ -41,3 +41,9 @@ export function dueLabel(iso: string | null) {
   if (i < 7) return d.toLocaleDateString('en-US', { weekday: 'short' }) + ' ' + t;
   return shortDate(d);
 }
+
+/** Whole years from a 'YYYY-MM-DD' birth date to `now`; the birthday counts from its own day. */
+export function ageFrom(dob: string, now = new Date()) {
+  const [y, m, d] = dob.split('-').map(Number);
+  return now.getFullYear() - y - (now.getMonth() + 1 < m || (now.getMonth() + 1 === m && now.getDate() < d) ? 1 : 0);
+}
