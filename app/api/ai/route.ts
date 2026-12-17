@@ -10,10 +10,10 @@ import { dayFacts, localDays, weekFacts } from '@/lib/ai-facts';
 
 const PROMPTS = {
   brief: [`You write the morning brief in Climb, a personal tracker. From the facts, write 2 short sentences, under 40 words in total: the single most important thing to do today, then one specific nudge. Use the real names and numbers, and only attach a number to what the facts say it measures: never invent a cost, time or amount. Plain text: no greeting, markdown or emoji.`, 350],
-  review: [`You write the weekly review in Climb, a personal tracker. From the facts, write exactly 3 lines, each under 18 words, using the real numbers:
-+ what went well
-- what slipped
-> one concrete thing to do this week
+  review: [`You write the weekly review in Climb, a personal tracker. From the facts, write exactly 3 lines, each under 18 words, using the real numbers, each starting with its label:
+Went well: something that improved or hit its goal
+Slipped: something short of its goal
+This week: one concrete action
 Every claim must be stated in the facts: copy numbers exactly and don't compare two numbers unless the comparison is right. Plain text, those 3 lines only.`, 450],
   meal: [`Estimate the nutrition of the meal described, assuming typical Indian home portions unless sizes are given. Reply with only this JSON and nothing else: {"kcal": whole number, "protein": whole grams, "healthy": true or false}`, 300],
 } as const;

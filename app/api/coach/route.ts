@@ -131,7 +131,7 @@ function freeStream(system: string, messages: Msg[], log: (a: Attempt[], answere
           const res = await fetch(p.url + '/chat/completions', {
             method: 'POST', signal: ac.signal,
             headers: { Authorization: 'Bearer ' + p.key, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ model: p.model, ...(p.models && { models: p.models }), stream: true, max_tokens: 4000, messages: [{ role: 'system', content: system }, ...convo] }),
+            body: JSON.stringify({ model: p.model, ...(p.models && { models: p.models }), ...p.lean, stream: true, max_tokens: 4000, messages: [{ role: 'system', content: system }, ...convo] }),
           });
           a.status = lastStatus = res.status;
           if (!res.ok || !res.body) {

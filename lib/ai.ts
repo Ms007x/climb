@@ -3,9 +3,11 @@ export type Provider = { name: string; key?: string; url: string; model: string;
 
 // Tried in this order; only those with a key are used. A provider that hits its limit rests (see `resting`).
 // shortcut: free model names change; override any default with the *_MODEL variable when one is retired.
-// `lean` is sent only by `ask`: it keeps reasoning models from spending tokens thinking about one-line jobs.
+// `lean` keeps reasoning models from spending tokens thinking (sent by `ask` and by the coach).
 const env = process.env;
 export const PROVIDERS: Provider[] = [
+  // NVIDIA (build.nvidia.com): with thinking off, a meal guess is ~90 tokens in under a second. GLM on the free tier queues for minutes, so Nemotron is the default.
+  { name: 'NVIDIA', key: env.NVIDIA_API_KEY, url: 'https://integrate.api.nvidia.com/v1', model: env.NVIDIA_MODEL || 'nvidia/nemotron-3.5-super-vl-120b-a12b', lean: { chat_template_kwargs: { enable_thinking: false } } },
   { name: 'Groq', key: env.AI_API_KEY, url: env.AI_BASE_URL || 'https://api.groq.com/openai/v1', model: env.AI_MODEL || 'openai/gpt-oss-120b', lean: { reasoning_effort: 'low' } },
   { name: 'Gemini', key: env.GEMINI_API_KEY, url: 'https://generativelanguage.googleapis.com/v1beta/openai', model: env.GEMINI_MODEL || 'gemini-3.5-flash-lite', lean: { reasoning_effort: 'low' } },
   // OpenRouter tries these free models in turn on its side (its `models` routing), so one busy model isn't a failure.
