@@ -37,3 +37,6 @@ export async function POST(req: Request) {
   const sent = await sendMany(db, out);
   return Response.json({ tasks: tasks?.length ?? 0, blocks: blocks?.length ?? 0, sent });
 }
+
+// Vercel Cron calls with GET once a day (free plan): a backup tick that also keeps the free Supabase project from pausing.
+export const GET = POST;
