@@ -42,7 +42,7 @@ export function clearCache() {
   try { localStorage.removeItem('climb:coach'); localStorage.removeItem('climb:focus'); } catch {} // nor show them their chat or timer
   for (const ch of channels.values()) supabase.removeChannel(ch);
   channels.clear();
-  try { Object.keys(localStorage).filter((k) => k.startsWith(DISK)).forEach((k) => localStorage.removeItem(k)); } catch {}
+  try { Object.keys(localStorage).filter((k) => k.startsWith(DISK) || k.startsWith('climb:ai:')).forEach((k) => localStorage.removeItem(k)); } catch {} // AI briefs too
 }
 
 /**

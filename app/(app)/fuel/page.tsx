@@ -2,13 +2,41 @@
 import { openEdit } from '@/components/Edit';
 import Link from 'next/link';
 import { useMemo, useRef, useState } from 'react';
-import { act, supabase, useProfile, useRows, type Meal, type Water, type Weight, useToday, type Profile } from '@/lib/db';
+import { act, supabase, toast, useProfile, useRows, type Meal, type Water, type Weight, useToday, type Profile } from '@/lib/db';
 import { addDays, dayIndex, hhmm, startOfDay } from '@/lib/time';
 import { Bar, Card, Loading, PageHead, btnGhost } from '@/components/ui';
 import { openQuickAdd } from '@/components/QuickAdd';
+import { askAi } from '@/lib/askAi';
 
 const MAIN = ['Breakfast', 'Lunch', 'Dinner'] as const;
 const kgs = (n: number) => `${Math.round(n * 10) / 10} kg`;
+
+// "2 roti, dal, rice": AI fills calories, protein and healthy, then it's logged as the meal for this time of day.
+// The same description again is answered from the saved guess, so it costs nothing.
+function DescribeMeal({ today }: { today: Meal[] }) {
+  const [text, setText] = useState(''), [busy, setBusy] = useState(false);
+  async function go(e: React.FormEvent) {
+    e.preventDefault();
+    const note = text.trim();
+    if (note.length < 2 || busy) return;
+    setBusy(true);
+    try {
+      const g = await askAi<{ kcal: number; protein: number; healthy: boolean }>('meal', note);
+      const h = new Date().getHours();
+      const slot = h < 11 ? 'Breakfast' : h < 16 ? 'Lunch' : h >= 18 ? 'Dinner' : 'Snack';
+      const kind = slot !== 'Snack' && today.some((m) => m.kind === slot) ? 'Snack' : slot; // that meal's already in: call it a snack
+      const id = crypto.randomUUID();
+      if (await act(supabase.from('meals').insert({ id, kind, healthy: g.healthy, kcal: g.kcal, protein: g.protein, note }),
+        `${kind}: about ${g.kcal} kcal, ${g.protein} g protein`, () => supabase.from('meals').delete().eq('id', id))) setText('');
+    } catch (err) { toast((err as Error).message); } finally { setBusy(false); }
+  }
+  return (
+    <form onSubmit={go} className="mt-3 flex gap-2">
+      <input value={text} maxLength={200} onChange={(e) => setText(e.target.value)} placeholder="Describe it: 2 roti, dal, rice" aria-label="Describe what you ate" className="h-12 min-w-0 flex-1 rounded-2xl border-[1.5px] border-line bg-card px-4 text-granite placeholder:text-ink3" />
+      <button disabled={busy || text.trim().length < 2} className={btnGhost + ' disabled:opacity-50'}>{busy ? 'Guessing…' : 'Log'}</button>
+    </form>
+  );
+}
 
 // Weigh-ins: the first one is the start line, the latest is now, the goal comes from Settings.
 function WeightCard({ profile }: { profile: Profile }) {
@@ -129,7 +157,8 @@ export default function Fuel() {
           <p className="mt-2 flex flex-wrap items-center gap-x-1 text-sm text-ink2">Snacks:{today.filter((m) => m.kind === 'Snack').map((m) => (
             <button key={m.id} onClick={() => openEdit({ meal: m })} aria-label={`Edit snack ${m.note ?? ''}`} className="min-h-9 underline">{m.note || (m.healthy ? 'healthy' : 'junk')}</button>))}</p>
         )}
-        <button onClick={() => openQuickAdd('Meal')} className="mt-2 min-h-11 text-sm font-bold underline underline-offset-4">Log with details (kcal, protein)</button>
+        <DescribeMeal today={today} />
+        <button onClick={() => openQuickAdd('Meal')} className="mt-1 min-h-11 text-sm font-bold underline underline-offset-4">Or type the numbers yourself</button>
       </Card>
 
       <div className="mt-3 grid gap-3 md:grid-cols-2">

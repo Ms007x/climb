@@ -4,8 +4,10 @@ import { useRows, type Session, type Task, useToday } from '@/lib/db';
 import { addDays, dayIndex, perDay, startOfDay, startOfWeek } from '@/lib/time';
 import { Peaks } from '@/components/charts';
 import { Card, Loading, PageHead } from '@/components/ui';
+import { useAiNote } from '@/lib/askAi';
 
 export default function Insights() {
+  const review = useAiNote('review');
   const day = useToday(); // re-read "today" when the date changes
   const from = useMemo(() => addDays(startOfDay(), -27), [day]);
   const sessions = useRows<Session>('study_sessions', { since: useMemo(() => addDays(startOfDay(), -55).toISOString(), [day]), sinceCol: 'started_at' });
@@ -45,6 +47,11 @@ export default function Insights() {
           <div key={k} className="rounded-[20px] bg-card px-3 py-3.5"><div className="sign text-[32px]">{v}</div><div className="mt-1.5 text-[13px] leading-tight text-ink2">{k}</div></div>
         ))}
       </div>
+
+      {review && <Card className="mt-3" label="Last week" dark>
+        <b>Last week</b>
+        <ul className="mt-2 space-y-1.5 text-[15px] leading-snug">{review.split('\n').filter((l) => l.trim()).map((l, i) => <li key={i}>{l.trim()}</li>)}</ul>
+      </Card>}
 
       <Card className="mt-3" label="Daily climb">
         <b>Daily climb</b>

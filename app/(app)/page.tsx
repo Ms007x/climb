@@ -7,6 +7,7 @@ import { Mountain, Steps } from '@/components/charts';
 import { Bar, Card, Empty, Loading, Tick } from '@/components/ui';
 import { openEdit } from '@/components/Edit';
 import { blockSay, taskSay } from '@/lib/say';
+import { useAiNote } from '@/lib/askAi';
 
 export default function Today() {
   const day = useToday(); // re-read "today" when the date changes
@@ -21,6 +22,7 @@ export default function Today() {
   const water = useRows<Water>('water', { since: today, sinceCol: 'logged_at' });
   const deposits = useRows<Deposit>('savings_deposits');
   const goals = useRows<Goal>('savings_goals', { order: 'created_at' });
+  const brief = useAiNote('brief');
 
   if (!profile || !sessions || !tasks || !blocks || !meals || !water || !deposits || !goals) return <Loading />;
 
@@ -86,6 +88,8 @@ export default function Today() {
           <Link href="/focus" className="press mt-4 flex min-h-12 items-center justify-center rounded-full bg-lamp font-bold text-snow">Keep climbing</Link>
         </Card>
       </section>
+
+      {brief && <Card label="Today’s brief" dark><p className="text-[13px] font-bold opacity-70">Today’s brief</p><p className="mt-1 text-[15px] leading-snug">{brief}</p></Card>}
 
       <Card label="Next up">
         <div className="flex items-baseline justify-between">

@@ -36,7 +36,8 @@ export default function Coach() {
       const res = await fetch('/api/coach', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + data.session?.access_token },
-        body: JSON.stringify({ messages: convo.slice(-20).map(({ role, content }) => ({ role, content })), tzOffset: new Date().getTimezoneOffset() }),
+        // Last 4 exchanges plus the question: an odd count, so it starts with the user (the server requires that), and fewer tokens.
+        body: JSON.stringify({ messages: convo.slice(-9).map(({ role, content }) => ({ role, content })), tzOffset: new Date().getTimezoneOffset() }),
       });
       if (!res.ok || !res.body) { put(await res.text() || 'The coach couldn’t answer. Try again.'); return; }
       const reader = res.body.getReader(), dec = new TextDecoder();

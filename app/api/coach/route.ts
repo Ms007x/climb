@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { summary, userDb } from '@/lib/coach';
+import { PROVIDERS, rest, resting, type Attempt } from '@/lib/ai';
 
 // The money coach: answers questions about saving and investing, grounded in the signed-in user's own numbers.
 // Data is read with the user's own token, so row-level security limits it to their rows.
@@ -8,29 +9,9 @@ import { summary, userDb } from '@/lib/coach';
 // If neither key is set but ANTHROPIC_API_KEY is, Claude answers (paid).
 
 const MODEL = 'claude-opus-5-5';
-type Provider = { name: string; key?: string; url: string; model: string; models?: string[] };
-// Tried in this order; only those with a key are used. A provider that hits its limit rests (see `resting`).
-// shortcut: free model names change; override any default with the *_MODEL variable when one is retired.
-const env = process.env;
-const PROVIDERS: Provider[] = [
-  { name: 'Groq', key: env.AI_API_KEY, url: env.AI_BASE_URL || 'https://api.groq.com/openai/v1', model: env.AI_MODEL || 'openai/gpt-oss-120b' },
-  { name: 'Gemini', key: env.GEMINI_API_KEY, url: 'https://generativelanguage.googleapis.com/v1beta/openai', model: env.GEMINI_MODEL || 'gemini-3.5-flash-lite' },
-  // OpenRouter tries these free models in turn on its side (its `models` routing), so one busy model isn't a failure.
-  { name: 'OpenRouter', key: env.AI_FALLBACK_API_KEY, url: env.AI_FALLBACK_BASE_URL || 'https://openrouter.ai/api/v1', model: env.AI_FALLBACK_MODEL || 'nvidia/nemotron-3.5-super-vl:free',
-    models: env.AI_FALLBACK_MODEL ? undefined : ['nvidia/nemotron-3.5-super-vl:free', 'nvidia/nemotron-3-ultra-550b-a55b:free', 'google/gemma-4-31b-it:free'] },
-  // Mistral's API needs a plan switched on in its console (the free "Experiment" one works); until then it answers 402 and rests.
-  { name: 'Mistral', key: env.MISTRAL_API_KEY, url: 'https://api.mistral.ai/v1', model: env.MISTRAL_MODEL || 'mistral-small-latest' },
-].filter((p) => p.key);
-
-// Providers that just refused (limit hit, key rejected) are skipped until this time, so every question
-// doesn't first wait on one that is out. shortcut: in memory, resets on restart; fine for one server.
-const resting = new Map<string, number>();
 
 // What the next provider is told when the previous one stopped mid-answer.
 const HANDOFF = 'Your reply above was cut off part-way. Continue it from exactly where it stops: no repeating, no greeting, and don’t mention the interruption.';
-
-/** One provider's try at answering, kept in the coach log. */
-type Attempt = { provider: string; model: string; ok: boolean; status?: number; reason?: string; chars: number; ms: number; handoff?: boolean };
 
 const SYSTEM = `You are the money coach inside Climb, a personal app where one person tracks their spending, budgets and savings. You are talking to that person about their own money. Their current numbers are in the next block; treat them as facts about this person.
 
@@ -155,9 +136,7 @@ function freeStream(system: string, messages: Msg[], log: (a: Attempt[], answere
           a.status = lastStatus = res.status;
           if (!res.ok || !res.body) {
             a.reason = (await res.text().catch(() => '')).slice(0, 200) || 'no reply';
-            // Out of quota or key refused: let it rest (Retry-After when given, else a minute; an hour for a bad key).
-            if (res.status === 429) resting.set(p.name, Date.now() + (Number(res.headers.get('retry-after')) || 60) * 1000);
-            if ([401, 402, 403, 404].includes(res.status)) resting.set(p.name, Date.now() + 36e5); // bad key, no plan, model gone: an hour
+            rest(p, res); // out of quota or key refused: skip it for a while
             continue;
           }
           const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();

@@ -36,7 +36,7 @@ check(!(await A.from('lessons').insert({ course_id: course.id, title: 'own lesso
 await A.from('courses').delete().eq('id', course.id);
 check((await A.from('lessons').select('*')).data.length === 0, 'deleting a course removes its lessons');
 
-const tick = await fetch('http://localhost:3000/api/push/tick', { method: 'POST' });
+const tick = await fetch((process.env.BASE || 'http://localhost:3000') + '/api/push/tick', { method: 'POST' });
 check(tick.status === 401, 'reminder route refuses calls without the secret');
 
 const { data: due } = await A.from('tasks').insert({ title: 'Reminder test', remind_at: new Date(Date.now() - 5000).toISOString() }).select().single();

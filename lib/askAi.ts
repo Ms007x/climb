@@ -1,0 +1,49 @@
+'use client';
+import { useEffect, useState } from 'react';
+import { supabase } from './db';
+import { localDays } from './ai-facts';
+
+type Kind = 'brief' | 'review' | 'meal';
+
+// One request per question at a time: a page that mounts twice (or two cards) shares the answer.
+const pending = new Map<string, Promise<unknown>>();
+
+/** Ask the server's small AI features. Throws with a readable message when it can't answer. */
+export function askAi<T>(kind: Kind, text?: string): Promise<T> {
+  const id = kind + '|' + (text ?? '');
+  if (!pending.has(id)) pending.set(id, request(kind, text).finally(() => pending.delete(id)));
+  return pending.get(id) as Promise<T>;
+}
+
+async function request(kind: Kind, text?: string) {
+  const { data } = await supabase.auth.getSession();
+  const res = await fetch('/api/ai', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + data.session?.access_token },
+    body: JSON.stringify({ kind, text, tzOffset: new Date().getTimezoneOffset() }),
+  });
+  if (!res.ok) throw new Error((await res.text()) || 'The AI couldn’t answer.');
+  return res.json();
+}
+
+/**
+ * Today's brief or last week's review. Kept on this device for its day or week, so opening the page again
+ * costs nothing; the server keeps it too, so another device doesn't pay again either.
+ */
+export function useAiNote(kind: 'brief' | 'review') {
+  const [text, setText] = useState<string | null>(null);
+  useEffect(() => {
+    const d = localDays(new Date().getTimezoneOffset());
+    const key = `climb:ai:${kind}:${kind === 'brief' ? d.today : d.lastMonday}`;
+    const kept = localStorage.getItem(key);
+    if (kept) return setText(kept);
+    let live = true;
+    askAi<{ text: string | null }>(kind).then((r) => {
+      if (!live || !r.text) return;
+      setText(r.text);
+      try { localStorage.setItem(key, r.text); } catch { /* storage full: just ask the server next time */ }
+    }).catch(() => { /* no brief today is fine; the page works without it */ });
+    return () => { live = false; };
+  }, [kind]);
+  return text;
+}

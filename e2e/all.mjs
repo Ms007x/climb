@@ -203,8 +203,9 @@ await step('money: budget, delete + undo', async () => {
 await step('savings: deposits, undo, remove', async () => {
   await go('/savings');
   await btn(/to the month only/).click(); await toastUndo();
-  await btn(/Add \$20 to New laptop/).click(); await see('$40 of $800');
-  await btn(/Remove \$20 deposit/).first().click(); await see('$20 of $800');
+  // New accounts are in rupees, where one tap puts away ₹500.
+  await btn(/Add ₹500 to New laptop/).click(); await see('₹520 of ₹800');
+  await btn(/Remove ₹500 deposit/).first().click(); await see('₹20 of ₹800');
 });
 
 await step('fuel: meals, junk toggle, undo, water', async () => {
@@ -215,7 +216,7 @@ await step('fuel: meals, junk toggle, undo, water', async () => {
   await see('2 of 8');
   await btn('Add a glass').click(); await see('3 of 8');
   await btn('Remove one').click(); await see('2 of 8');
-  await btn(/Log with details/).click(); await page.getByRole('dialog').waitFor();
+  await btn(/type the numbers yourself/).click(); await page.getByRole('dialog').waitFor();
   await page.keyboard.press('Escape'); await page.getByRole('dialog').waitFor({ state: 'detached' });
 });
 
