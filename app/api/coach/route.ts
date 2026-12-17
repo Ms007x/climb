@@ -131,7 +131,7 @@ function freeStream(system: string, messages: Msg[], log: (a: Attempt[], answere
           const res = await fetch(p.url + '/chat/completions', {
             method: 'POST', signal: ac.signal,
             headers: { Authorization: 'Bearer ' + p.key, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ model: p.model, ...(p.models && { models: p.models }), ...p.lean, stream: true, max_tokens: 4000, messages: [{ role: 'system', content: system }, ...convo] }),
+            body: JSON.stringify({ model: p.model, ...(p.models && { models: p.models }), ...p.lean, stream: true, ...(p.name !== 'Mistral' && { stream_options: { include_usage: true } }), max_tokens: 4000, messages: [{ role: 'system', content: system }, ...convo] }),
           });
           a.status = lastStatus = res.status;
           if (!res.ok || !res.body) {
@@ -150,7 +150,8 @@ function freeStream(system: string, messages: Msg[], log: (a: Attempt[], answere
               if (l === 'data: [DONE]') { finished = true; continue; }
               if (!l.startsWith('data: ')) continue;
               try {
-                const c = JSON.parse(l.slice(6)).choices?.[0];
+                const j = JSON.parse(l.slice(6)), c = j.choices?.[0];
+                if (j.usage?.total_tokens) a.tokens = j.usage.total_tokens; // the last chunk reports the request's tokens
                 if (c?.delta?.content) { out += c.delta.content; say(c.delta.content); }
                 if (c?.finish_reason) finished = true;
               } catch { /* keep-alive or partial line */ }

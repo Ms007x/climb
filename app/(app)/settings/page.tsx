@@ -1,9 +1,10 @@
 'use client';
-import { useEffect, useState } from 'react';
-import { act, supabase, toast, useProfile, type Profile } from '@/lib/db';
+import { useEffect, useMemo, useState } from 'react';
+import { act, supabase, toast, useProfile, useRows, useToday, type Profile } from '@/lib/db';
 import { askReminders, isNative, remindersAllowed } from '@/lib/native';
 import { Card, Field, Loading, PageHead, btnCls, btnGhost, inputCls } from '@/components/ui';
-import { ageFrom } from '@/lib/time';
+import { ageFrom, startOfDay } from '@/lib/time';
+import type { Attempt } from '@/lib/ai';
 
 const GOALS: [keyof Profile, string][] = [
   ['daily_goal_min', 'Study minutes a day'], ['monthly_climb_m', 'Metres a month (summit)'], ['kcal_goal', 'Calories a day'],
@@ -71,6 +72,33 @@ function ProfileCard({ profile }: { profile: Profile }) {
         <button className={btnCls + ' mt-4 w-full'}>Save profile</button>
       </Card>
     </form>
+  );
+}
+
+const FEATURE: Record<string, string> = { brief: 'Daily brief', review: 'Weekly review', meal: 'Meal guesses' };
+
+// Tokens the AI used today, from the AI log (every answer records what it cost). Coach answers have no feature tag.
+function AiToday() {
+  const day = useToday();
+  const runs = useRows<{ id: string; at: string; attempts: Attempt[] }>('coach_runs', { since: useMemo(() => startOfDay().toISOString(), [day]), sinceCol: 'at' });
+  if (!runs) return null;
+  const by: Record<string, { tokens: number; n: number }> = {};
+  for (const a of runs.flatMap((r) => r.attempts).filter((a) => a.ok)) {
+    const f = FEATURE[a.feature ?? ''] ?? 'Coach';
+    by[f] = { tokens: (by[f]?.tokens ?? 0) + (a.tokens ?? 0), n: (by[f]?.n ?? 0) + 1 };
+  }
+  const total = Object.values(by).reduce((t, x) => t + x.tokens, 0), answers = Object.values(by).reduce((t, x) => t + x.n, 0);
+  return (
+    <Card className="mt-3" label="AI today">
+      <div className="flex items-baseline justify-between"><b className="text-[17px]">AI today</b><span className="sign text-[26px]">{total.toLocaleString('en-IN')} tokens</span></div>
+      {answers ? (
+        <ul className="mt-2 space-y-1 text-[15px] text-ink2">
+          {Object.entries(by).sort((a, z) => z[1].tokens - a[1].tokens).map(([f, x]) => (
+            <li key={f} className="flex justify-between"><span>{f} ({x.n} {x.n === 1 ? 'answer' : 'answers'})</span><span>{x.tokens.toLocaleString('en-IN')}</span></li>
+          ))}
+        </ul>
+      ) : <p className="mt-1 text-[15px] text-ink2">No AI answers yet today. Saved answers (repeat meals, today’s brief) cost nothing.</p>}
+    </Card>
   );
 }
 
@@ -168,6 +196,8 @@ export default function Settings() {
           <button className={btnCls + ' mt-4 w-full'}>Save goals</button>
         </Card>
       </form>
+
+      <AiToday />
 
       {!isNative() && <Card className="mt-3" label="Install">
         <b className="text-[17px]">Install the app</b>
