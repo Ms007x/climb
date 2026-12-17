@@ -96,8 +96,8 @@ export default function Settings() {
               <input type="number" min={0} step="any" inputMode="decimal" value={form.monthly_income ?? ''} placeholder="Optional" onChange={(e) => setForm({ ...form, monthly_income: e.target.value })} className={inputCls} />
             </Field>
             <Field label="Currency">
-              <select value={form.currency ?? '$'} onChange={(e) => setForm({ ...form, currency: e.target.value })} className={inputCls}>
-                {['$', '€', '£', '₹', '¥'].map((c) => <option key={c}>{c}</option>)}
+              <select value={form.currency ?? '₹'} onChange={(e) => setForm({ ...form, currency: e.target.value })} className={inputCls}>
+                {['₹', '$', '€', '£', '¥'].map((c) => <option key={c}>{c}</option>)}
               </select>
             </Field>
           </div>

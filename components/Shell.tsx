@@ -22,6 +22,18 @@ const SIDE: [string, string][] = [
   ['Money', '/money'], ['Savings', '/savings'], ['Coach', '/coach'], ['Fuel', '/fuel'], ['Trail log', '/insights'], ['Settings', '/settings'],
 ];
 
+// Bottom bar icons: 24-unit grid, drawn with the text colour so the active tab lights up with it.
+const ICONS: Record<string, string> = {
+  Today: 'M3 20 9.5 9l4 6 2.5-3.5L21 20ZM17 7.5a2 2 0 1 0 0-.01',
+  Plan: 'M4 6.5h16v13H4ZM4 10.5h16M8.5 4v4M15.5 4v4',
+  Learn: 'M12 7c-2-1.6-4.6-2.2-8-2v13c3.4-.2 6 .4 8 2 2-1.6 4.6-2.2 8-2V5c-3.4-.2-6 .4-8 2Zm0 0v13',
+  Money: 'M6.5 4.5h11M6.5 9h11M9.5 4.5a4.5 4.5 0 0 1 0 9h-3l8.5 6.5',
+  Fuel: 'M3.5 11.5h17a8.5 8.5 0 0 1-17 0ZM9.5 8c-.8-1.2.8-2-.1-3.5M14.5 8c-.8-1.2.8-2-.1-3.5',
+};
+function TabIcon({ name }: { name: string }) {
+  return <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={ICONS[name]} /></svg>;
+}
+
 function activeTab(path: string) {
   return TABS.find(([, href, more]) => (href === '/' ? path === '/' : path.startsWith(href)) || more.some((m) => path.startsWith(m)))?.[0];
 }
@@ -79,8 +91,8 @@ export function Shell({ children }: { children: ReactNode }) {
       <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-rule bg-nav/95 px-2 pt-1.5 pb-[max(10px,env(safe-area-inset-bottom))] backdrop-blur md:hidden">
         {TABS.map(([label, href]) => (
           <Link key={href} href={href} aria-current={tab === label ? 'page' : undefined}
-            className={`flex min-h-12 flex-col items-center justify-center gap-1 text-[13px] ${tab === label ? 'font-bold text-lamp' : 'text-ink3'}`}>
-            <Peak className={`transition-opacity ${tab === label ? '' : 'opacity-0'}`} />{label}
+            className={`flex min-h-12 flex-col items-center justify-center gap-0.5 text-[12px] ${tab === label ? 'font-bold text-lamp' : 'text-ink3'}`}>
+            <TabIcon name={label} />{label}
           </Link>
         ))}
       </nav>

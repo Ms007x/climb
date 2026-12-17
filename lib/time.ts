@@ -25,9 +25,9 @@ export const weekday = (d: Date) => d.toLocaleDateString('en-US', { weekday: 'lo
 export const shortDate = (d: Date | string) => new Date(d).toLocaleDateString('en-US', { day: 'numeric', month: 'short' });
 export const monthName = (d = new Date()) => d.toLocaleDateString('en-US', { month: 'long' });
 
-export function money(n: number, cur = '$') {
+export function money(n: number, cur = '₹') {
   // Cents only when there are any, so totals and "to go" always add up on screen.
-  const v = Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(Math.round(n * 100) / 100) ? 0 : 2, maximumFractionDigits: 2 });
+  const v = Math.abs(n).toLocaleString(cur === '₹' ? 'en-IN' : 'en-US', { minimumFractionDigits: Number.isInteger(Math.round(n * 100) / 100) ? 0 : 2, maximumFractionDigits: 2 });
   return (n < 0 ? '−' : '') + cur + v.replace('-', '');
 }
 
