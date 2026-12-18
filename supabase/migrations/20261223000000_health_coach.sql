@@ -72,7 +72,8 @@ alter table public.meals
 create function private.slot_meals_server_only() returns trigger
 language plpgsql security definer set search_path = '' as $$
 begin
-  if coalesce(auth.role(), '') <> 'service_role'
+  -- session_user is 'authenticator' for every API call; 'postgres' only for direct maintenance SQL.
+  if coalesce(auth.role(), '') <> 'service_role' and session_user <> 'postgres'
      and (new.slot is not null or new.status in ('on_plan', 'off_plan', 'skipped', 'missed')
           or (tg_op = 'UPDATE' and (old.slot is not null or old.status in ('on_plan', 'off_plan', 'skipped', 'missed')))) then
     raise exception 'Meal slots are logged through the photo check' using errcode = 'P0001';
