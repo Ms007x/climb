@@ -1,4 +1,5 @@
 'use client';
+import type { PlanItem } from './foods';
 import { createClient } from '@supabase/supabase-js';
 import { useEffect, useState } from 'react';
 import { tap } from './native';
@@ -9,6 +10,8 @@ export type Profile = {
   id: string; daily_goal_min: number; monthly_climb_m: number; kcal_goal: number; protein_goal: number;
   water_goal: number; saving_target: number; currency: string; monthly_income: number | null; time_zone: string;
   full_name: string | null; dob: string | null; height_cm: number | null; goal_weight_kg: number | null; avatar: string | null; health_key_hash: string | null;
+  sex: 'male' | 'female' | null; meal1_from: string; meal1_to: string; meal2_from: string; meal2_to: string;
+  manual_goals: boolean; carbs_goal: number | null; fat_goal: number | null; step_goal: number | null; sleep_goal_min: number;
 };
 export type Task = { id: string; title: string; area: string; due_at: string | null; remind_at: string | null; done_at: string | null; created_at: string; repeat: Repeat | null };
 export type Repeat = 'daily' | 'weekdays' | 'weekly' | 'monthly';
@@ -21,10 +24,13 @@ export type Expense = { id: string; what: string; amount: number; category: stri
 export type Budget = { category: string; monthly: number };
 export type Goal = { id: string; name: string; target: number; due_date: string | null; created_at: string };
 export type Deposit = { id: string; goal_id: string | null; amount: number; created_at: string };
-export type Meal = { id: string; kind: 'Breakfast' | 'Lunch' | 'Dinner' | 'Snack'; healthy: boolean; kcal: number | null; protein: number | null; note: string | null; eaten_at: string };
+export type Meal = { id: string; kind: 'Breakfast' | 'Lunch' | 'Dinner' | 'Snack'; healthy: boolean; kcal: number | null; protein: number | null; note: string | null; eaten_at: string;
+  slot: 1 | 2 | null; photo: string | null; status: 'on_plan' | 'off_plan' | 'skipped' | 'missed' | 'extra' | null; items: PlanItem[] | null; carbs: number | null; fat: number | null };
+export type DayPlan = { day: string; meal: 1 | 2; items: PlanItem[]; updated_at: string };
+export type { Food, PlanItem } from './foods';
 export type Water = { id: string; glasses: number; logged_at: string };
 export type Weight = { id: string; kg: number; at: string };
-export type HealthDay = { day: string; steps: number | null; sleep_min: number | null; resting_hr: number | null; active_kcal: number | null };
+export type HealthDay = { day: string; steps: number | null; sleep_min: number | null; resting_hr: number | null; active_kcal: number | null; workout_min: number | null; distance_m: number | null; updated_at: string };
 
 const CHANGED = 'climb:changed';
 const TOAST = 'climb:toast';
@@ -116,7 +122,7 @@ export function useRows<T>(table: string, opts: { since?: string; sinceCol?: str
 
 // Postgres numeric arrives as a string; amounts are always small enough for a JS number.
 function numify(r: Record<string, unknown>) {
-  for (const k of ['amount', 'monthly', 'target', 'saving_target', 'monthly_income', 'kg', 'height_cm', 'goal_weight_kg']) if (typeof r[k] === 'string') r[k] = +(r[k] as string);
+  for (const k of ['amount', 'monthly', 'target', 'saving_target', 'monthly_income', 'kg', 'height_cm', 'goal_weight_kg', 'kcal_100', 'protein_100', 'carbs_100', 'fat_100', 'piece_g']) if (typeof r[k] === 'string') r[k] = +(r[k] as string);
   return r;
 }
 

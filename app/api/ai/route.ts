@@ -15,6 +15,7 @@ Went well: something that improved or hit its goal
 Slipped: something short of its goal
 This week: one concrete action
 Every claim must be stated in the facts: copy numbers exactly and don't compare two numbers unless the comparison is right. Plain text, those 3 lines only.`, 450],
+  food: [`Give typical nutrition per 100 g for the food named, as cooked or eaten in an Indian home unless the name says otherwise. Reply with only this JSON and nothing else: {"kcal_100": number, "protein_100": grams, "carbs_100": grams, "fat_100": grams, "piece_g": grams of one piece for countable foods like roti, egg, idli, banana, otherwise null}`, 200],
   meal: [`Estimate the nutrition of the meal described, assuming typical Indian home portions unless sizes are given. Reply with only this JSON and nothing else: {"kcal": whole number, "protein": whole grams, "healthy": true or false}`, 300],
 } as const;
 
@@ -41,14 +42,15 @@ export async function POST(req: Request) {
   let body: { kind?: string; text?: string; tzOffset?: number };
   try { body = JSON.parse((await req.text()).slice(0, 2000)); } catch { return bad('Bad request'); }
   const kind = body.kind;
-  if (kind !== 'brief' && kind !== 'review' && kind !== 'meal') return bad('Bad request');
+  if (kind !== 'brief' && kind !== 'review' && kind !== 'meal' && kind !== 'food') return bad('Bad request');
   const tz = Number.isFinite(body.tzOffset) && Math.abs(body.tzOffset!) <= 840 ? body.tzOffset! : 0;
 
   // Normalised so "2 Roti,  Dal" and "2 roti, dal" share one saved answer.
-  const meal = kind === 'meal' ? String(body.text ?? '').toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 200) : '';
+  const meal = kind === 'meal' || kind === 'food' ? String(body.text ?? '').toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 200) : '';
   if (kind === 'meal' && meal.length < 2) return bad('Describe the meal');
+  if (kind === 'food' && meal.length < 2) return bad('Name the food');
   const d = localDays(tz);
-  const key = kind === 'meal' ? 'meal:' + meal : kind === 'brief' ? 'brief:' + d.today : 'review:' + d.lastMonday;
+  const key = kind === 'meal' || kind === 'food' ? kind + ':' + meal : kind === 'brief' ? 'brief:' + d.today : 'review:' + d.lastMonday;
 
   const saved = await db.from('ai_notes').select('body').eq('key', key).maybeSingle();
   if (saved.data) return Response.json(saved.data.body);
@@ -59,8 +61,8 @@ export async function POST(req: Request) {
   return (await pending.get(id)!).clone();
 }
 
-async function answer(db: ReturnType<typeof userDb>, kind: 'brief' | 'review' | 'meal', key: string, meal: string, tz: number) {
-  const facts = kind === 'meal' ? meal : kind === 'brief' ? await dayFacts(db, tz) : await weekFacts(db, tz);
+async function answer(db: ReturnType<typeof userDb>, kind: 'brief' | 'review' | 'meal' | 'food', key: string, meal: string, tz: number) {
+  const facts = kind === 'meal' || kind === 'food' ? meal : kind === 'brief' ? await dayFacts(db, tz) : await weekFacts(db, tz);
   if (facts === null) return Response.json({ text: null }); // nothing logged yet: no request, nothing to show
   const [system, max] = PROMPTS[kind];
   const r = await ask(system, facts, max, kind);
@@ -74,6 +76,13 @@ async function answer(db: ReturnType<typeof userDb>, kind: 'brief' | 'review' | 
     // Sanity limits: one meal, not a day's food. A guess outside them is dropped rather than saved.
     if (!(kcal > 0 && kcal <= 5000 && protein >= 0 && protein <= 300)) return bad('Couldn’t work that one out. Add the numbers yourself.', 502);
     out = { kcal, protein, healthy: j.healthy !== false };
+  } else if (kind === 'food') {
+    const j = (() => { try { return JSON.parse(r.text.match(/\{[^}]*\}/)?.[0] ?? ''); } catch { return null; } })();
+    const n = (v: unknown, max: number) => { const x = Math.round(Number(v) * 10) / 10; return x >= 0 && x <= max ? x : null; };
+    const f = { kcal_100: n(j?.kcal_100, 900), protein_100: n(j?.protein_100, 100), carbs_100: n(j?.carbs_100, 100), fat_100: n(j?.fat_100, 100) };
+    if (Object.values(f).some((v) => v == null) || !f.kcal_100) return bad('Couldn’t work that one out. Add the numbers yourself.', 502);
+    const piece = n(j?.piece_g, 5000);
+    out = { ...f, piece_g: piece && piece > 0 ? piece : null };
   } else out = { text: r.text.replace(/\*\*/g, '').slice(0, 600) };
 
   await db.from('ai_notes').upsert({ key, body: out });

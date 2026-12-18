@@ -3,12 +3,14 @@ import { useEffect, useMemo, useState } from 'react';
 import { act, supabase, toast, useProfile, useRows, useToday, type Profile } from '@/lib/db';
 import { askReminders, isNative, remindersAllowed } from '@/lib/native';
 import { Card, Field, Loading, PageHead, btnCls, btnGhost, inputCls } from '@/components/ui';
+import { Foods } from '@/components/Foods';
+import { FoodGoals } from '@/components/FoodGoals';
 import { ageFrom, startOfDay } from '@/lib/time';
 import type { Attempt } from '@/lib/ai';
 
 const GOALS: [keyof Profile, string][] = [
-  ['daily_goal_min', 'Study minutes a day'], ['monthly_climb_m', 'Metres a month (summit)'], ['kcal_goal', 'Calories a day'],
-  ['protein_goal', 'Protein a day (g)'], ['water_goal', 'Glasses of water a day'], ['saving_target', 'Savings target a month'],
+  ['daily_goal_min', 'Study minutes a day'], ['monthly_climb_m', 'Metres a month (summit)'],
+  ['water_goal', 'Glasses of water a day'], ['saving_target', 'Savings target a month'],
 ];
 // Upper limits that still make sense (and fit the database); a huge water goal would freeze Today.
 const MAX: Partial<Record<keyof Profile, number>> = { daily_goal_min: 1440, monthly_climb_m: 50000, kcal_goal: 20000, protein_goal: 1000, water_goal: 40, saving_target: 1e9 };
@@ -29,16 +31,16 @@ function shrink(file: File): Promise<string> {
 }
 
 function ProfileCard({ profile }: { profile: Profile }) {
-  const [f, setF] = useState({ full_name: '', dob: '', height_cm: '', goal_weight_kg: '' });
-  useEffect(() => setF({ full_name: profile.full_name ?? '', dob: profile.dob ?? '', height_cm: profile.height_cm == null ? '' : String(profile.height_cm), goal_weight_kg: profile.goal_weight_kg == null ? '' : String(profile.goal_weight_kg) }), [profile.id]); // eslint-disable-line react-hooks/exhaustive-deps -- fill once: a background sync (time zone) must not wipe typing
+  const [f, setF] = useState({ full_name: '', dob: '', height_cm: '', goal_weight_kg: '', sex: '' });
+  useEffect(() => setF({ full_name: profile.full_name ?? '', dob: profile.dob ?? '', height_cm: profile.height_cm == null ? '' : String(profile.height_cm), goal_weight_kg: profile.goal_weight_kg == null ? '' : String(profile.goal_weight_kg), sex: profile.sex ?? '' }), [profile.id]); // eslint-disable-line react-hooks/exhaustive-deps -- fill once: a background sync (time zone) must not wipe typing
   const num = (v: string) => (v === '' ? null : Math.round(+v * 10) / 10);
   const today = new Date().toLocaleDateString('en-CA');
   const age = f.dob && f.dob <= today ? ageFrom(f.dob) : null;
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
-    const before = { full_name: profile.full_name, dob: profile.dob, height_cm: profile.height_cm, goal_weight_kg: profile.goal_weight_kg };
-    await act(supabase.from('profiles').update({ full_name: f.full_name.trim() || null, dob: f.dob || null, height_cm: num(f.height_cm), goal_weight_kg: num(f.goal_weight_kg) }).eq('id', profile.id),
+    const before = { full_name: profile.full_name, dob: profile.dob, height_cm: profile.height_cm, goal_weight_kg: profile.goal_weight_kg, sex: profile.sex };
+    await act(supabase.from('profiles').update({ full_name: f.full_name.trim() || null, dob: f.dob || null, height_cm: num(f.height_cm), goal_weight_kg: num(f.goal_weight_kg), sex: f.sex || null }).eq('id', profile.id),
       'Profile saved', () => supabase.from('profiles').update(before).eq('id', profile.id));
   }
   async function photo(e: React.ChangeEvent<HTMLInputElement>) {
@@ -68,6 +70,7 @@ function ProfileCard({ profile }: { profile: Profile }) {
           <Field label={age != null ? `Date of birth (age ${age})` : 'Date of birth'}><input type="date" value={f.dob} min="1900-01-01" max={today} onChange={(e) => setF({ ...f, dob: e.target.value })} className={inputCls} /></Field>
           <Field label="Height (cm)"><input type="number" min={50} max={272} step="any" inputMode="decimal" value={f.height_cm} placeholder="Optional" onChange={(e) => setF({ ...f, height_cm: e.target.value })} className={inputCls} /></Field>
           <Field label="Goal weight (kg)"><input type="number" min={20} max={400} step="any" inputMode="decimal" value={f.goal_weight_kg} placeholder="Optional" onChange={(e) => setF({ ...f, goal_weight_kg: e.target.value })} className={inputCls} /></Field>
+          <Field label="Sex (for calorie goals)"><select value={f.sex} onChange={(e) => setF({ ...f, sex: e.target.value })} className={inputCls}><option value="">Not set</option><option value="male">Male</option><option value="female">Female</option></select></Field>
         </div>
         <button className={btnCls + ' mt-4 w-full'}>Save profile</button>
       </Card>
@@ -112,7 +115,7 @@ function WatchSync({ profile }: { profile: Profile }) {
   );
 }
 
-const FEATURE: Record<string, string> = { brief: 'Daily brief', review: 'Weekly review', meal: 'Meal guesses' };
+const FEATURE: Record<string, string> = { brief: 'Daily brief', review: 'Weekly review', meal: 'Meal guesses', food: 'Food lookups', photo: 'Meal photos' };
 
 // Tokens the AI used today, from the AI log (every answer records what it cost). Coach answers have no feature tag.
 function AiToday() {
@@ -201,6 +204,8 @@ export default function Settings() {
     <div className="mx-auto max-w-2xl">
       <PageHead back="/" title="Settings" />
       <ProfileCard profile={profile} />
+      <FoodGoals profile={profile} />
+      <Foods />
 
       <Card className="mt-3" label="Notifications" lamp={push === 'off'} say={push === 'on' ? 'Notifications are on. I’ll nudge you when things are due.' : 'Turn on notifications and I can nudge you when things are due.'}>
         <b className="text-[17px]">Notifications</b>

@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { supabase } from './db';
 import { localDays } from './ai-facts';
 
-type Kind = 'brief' | 'review' | 'meal';
+type Kind = 'brief' | 'review' | 'meal' | 'food';
 
 // One request per question at a time: a page that mounts twice (or two cards) shares the answer.
 const pending = new Map<string, Promise<unknown>>();
