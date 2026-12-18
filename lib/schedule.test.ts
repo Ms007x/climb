@@ -1,0 +1,31 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { localClock, lockState, phase, planEditable, slotAt } from './schedule.ts';
+
+const slots = { meal1_from: '13:00', meal1_to: '14:00', meal2_from: '20:30:00', meal2_to: '21:00' };
+const at = (h: number, m = 0) => h * 60 + m;
+
+test('local clock uses the profile time zone, not UTC', () =>
+  assert.deepEqual(localClock('Asia/Kolkata', Date.UTC(2026, 11, 18, 19, 45)), { date: '2026-12-19', min: 75, weekday: 6 }));
+test('bad time zone falls back to UTC', () => assert.equal(localClock('Nowhere/Land', Date.UTC(2026, 11, 18, 10, 0)).min, 600));
+
+test('phases through the day', () => {
+  assert.deepEqual(phase(slots, at(12)), { now: 'fasting', next: 1, minsToNext: 60 });
+  assert.equal(phase(slots, at(13, 30)).now, 'meal1');
+  assert.deepEqual(phase(slots, at(15)), { now: 'between', next: 2, minsToNext: 330 });
+  assert.equal(phase(slots, at(20, 45)).now, 'meal2');
+  assert.deepEqual(phase(slots, at(21, 30)), { now: 'closed', next: null, minsToNext: null });
+});
+test('slotAt is end-exclusive', () => { assert.equal(slotAt(slots, at(13)), 1); assert.equal(slotAt(slots, at(14)), null); assert.equal(slotAt(slots, at(20, 59)), 2); });
+test('a meal plan is editable only before its slot starts', () => {
+  assert.equal(planEditable(slots, 1, at(12, 59)), true); assert.equal(planEditable(slots, 1, at(13)), false); assert.equal(planEditable(slots, 2, at(13, 30)), true);
+});
+
+const lock = (min: number, planWritten: boolean, resolved: { slot: 1 | 2; status: 'on_plan' | 'off_plan' | 'skipped' | 'missed' }[] = []) => lockState({ slots, min, planWritten, resolved });
+test('morning is unlocked even without a plan', () => assert.equal(lock(at(12, 59), false).locked, false));
+test('no plan by 1 PM locks', () => assert.deepEqual(lock(at(13), false), { locked: true, message: "Write today's plan first" }));
+test('meal slot open and not logged locks', () => assert.deepEqual(lock(at(13, 5), true), { locked: true, message: 'Log Meal 1 photo' }));
+test('after the slot it asks what he ate instead', () => assert.match(lock(at(14, 30), true).message, /Meal 1 was missed/));
+test('a missed meal answered unlocks', () => assert.equal(lock(at(14, 30), true, [{ slot: 1, status: 'missed' }]).locked, false));
+test('meal 2 locks at its own start', () => assert.deepEqual(lock(at(20, 31), true, [{ slot: 1, status: 'on_plan' }]), { locked: true, message: 'Log Meal 2 photo' }));
+test('both meals done unlocks for the night', () => assert.equal(lock(at(22), true, [{ slot: 1, status: 'off_plan' }, { slot: 2, status: 'skipped' }]).locked, false));
