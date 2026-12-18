@@ -1,5 +1,4 @@
 'use client';
-import Link from 'next/link';
 import { useState } from 'react';
 import { act, deleteTask, supabase, toggleTask, useProfile, useRows, type Task } from '@/lib/db';
 import { taskFailedNow } from '@/lib/schedule';
@@ -32,8 +31,7 @@ export default function Tasks() {
 
   return (
     <div className="mx-auto max-w-2xl">
-      <PageHead title="Tasks" sub={`${tasks.filter((t) => !t.done_at).length} open. The climber waits at the next one.`}
-        right={<Link href="/insights" className="press flex min-h-11 items-center rounded-full border-[1.5px] border-line px-4 text-sm font-bold">How I finish</Link>} />
+      <PageHead title="Tasks" sub={`${tasks.filter((t) => !t.done_at).length} open. The climber waits at the next one.`} />
       <Switch items={[['Schedule', '/plan'], ['Tasks', '/tasks']]} current="Tasks" />
       <div className="mt-4"><Chips options={VIEWS} value={view} onChange={setView} label="Show" /></div>
       {list.length === 0 ? <Empty>{view === 'Done' ? 'Nothing finished yet.' : 'Clear. Add one with the plus button.'}</Empty> : (

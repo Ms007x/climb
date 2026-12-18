@@ -219,7 +219,6 @@ await step('fuel: plan, meal slots, extras, water', async () => {
   await page.keyboard.press('Escape'); await page.getByRole('dialog').waitFor({ state: 'detached' });
 });
 
-await step('trail log renders numbers', async () => { await go('/insights'); await see('46 m'); await see('of 28 days you studied'); });
 
 await step('settings: goals with decimals, currency', async () => {
   await go('/settings');
@@ -320,7 +319,7 @@ await step('no sideways scroll at 320/390/768/1024/1440', async () => {
   const bad = [];
   for (const w of [320, 390, 768, 1024, 1440]) {
     await page.setViewportSize({ width: w, height: 900 });
-    for (const p of ['/', '/plan', '/tasks', '/learn', '/focus', '/library', '/money', '/savings', '/fuel', '/insights', '/settings', '/coach']) {
+    for (const p of ['/', '/plan', '/tasks', '/learn', '/focus', '/library', '/money', '/savings', '/fuel', '/settings', '/coach']) {
       await go(p);
       const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       if (over > 0) bad.push(`${p}@${w}+${over}`);

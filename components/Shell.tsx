@@ -11,7 +11,7 @@ import { EditHost } from './Edit';
 import { Headlamp } from './Headlamp';
 
 const TABS: [string, string, string[]][] = [
-  ['Today', '/', ['/insights', '/settings']],
+  ['Today', '/', ['/settings']],
   ['Plan', '/plan', ['/tasks']],
   ['Learn', '/learn', ['/focus', '/library', '/course']],
   ['Money', '/money', ['/savings', '/coach']],

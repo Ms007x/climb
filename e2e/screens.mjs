@@ -76,7 +76,7 @@ await page.getByText(/climbed in/).first().waitFor();
 
 const screens = [['today', '/'], ['plan', '/plan'], ['tasks', '/tasks'], ['learn', '/learn'], ['course', `/course?id=${os.id}`],
   ['focus', '/focus'], ['library', '/library'], ['money', '/money'], ['savings', '/savings'], ['coach', '/coach'],
-  ['fuel', '/fuel'], ['trail-log', '/insights'], ['settings', '/settings']];
+  ['fuel', '/fuel'], ['settings', '/settings']];
 for (const [name, path] of screens) {
   await page.goto(BASE + path); await page.waitForLoadState('networkidle'); await page.waitForTimeout(700);
   const sideways = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
