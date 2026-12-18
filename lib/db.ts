@@ -12,12 +12,13 @@ export type Profile = {
   full_name: string | null; dob: string | null; height_cm: number | null; goal_weight_kg: number | null; avatar: string | null; health_key_hash: string | null;
   sex: 'male' | 'female' | null; meal1_from: string; meal1_to: string; meal2_from: string; meal2_to: string;
   manual_goals: boolean; carbs_goal: number | null; fat_goal: number | null; step_goal: number | null; sleep_goal_min: number;
+  study_from: string | null;
 };
 export type Task = { id: string; title: string; area: string; due_at: string | null; remind_at: string | null; done_at: string | null; created_at: string; repeat: Repeat | null };
 export type Repeat = 'daily' | 'weekdays' | 'weekly' | 'monthly';
 export type Block = { id: string; title: string; starts_at: string; ends_at: string; notify: boolean };
-export type Course = { id: string; title: string; created_at: string; camps: number };
-export type Lesson = { id: string; course_id: string; camp: number; title: string; done: boolean; created_at: string };
+export type Course = { id: string; title: string; created_at: string; camps: number; per_day: number };
+export type Lesson = { id: string; course_id: string; camp: number; title: string; done: boolean; created_at: string; notes: string | null };
 export type Resource = { id: string; course_id: string | null; camp: number | null; title: string; kind: 'Video' | 'Article' | 'Notes' | 'Code'; url: string | null; done: boolean; created_at: string };
 export type Session = { id: string; course_id: string | null; topic: string; minutes: number; started_at: string };
 export type Expense = { id: string; what: string; amount: number; category: string; spent_at: string };
