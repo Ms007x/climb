@@ -64,7 +64,7 @@ export default function Focus() {
         </div>
       </div>
 
-      <div data-lamp data-say={!started ? 'Pick what you’re working on, then start. I’ll hold the light.' : running ? 'Going quiet. Phone face down, I’ve got the light.' : 'Breather. The rope’s got you. Come back when you’re ready.'}>
+      <div data-lamp data-pose={running ? 'deep' : undefined} data-say={!started ? 'Pick what you’re working on, then start. I’ll hold the light.' : running ? 'Going quiet. Phone face down, I’ve got the light.' : 'Breather. The rope’s got you. Come back when you’re ready.'}>
       <p className="sign mt-6 text-center text-[96px] tabular-nums" aria-live="off">{String(mins).padStart(2, '0')}:{String(secs).padStart(2, '0')}</p>
       <p className="text-center text-[15px] text-ink2" aria-live="polite">
         {!started ? 'Ready when you are.' : running ? (lap ? `Pitch ${lap + 1}. Holding on.` : 'Holding on. Take your time.') : 'Taking a breather. The rope’s got you.'}

@@ -5,13 +5,20 @@ import { localDays } from './ai-facts';
 
 type Kind = 'brief' | 'review' | 'meal' | 'food';
 
+/** Tell the corner climber the AI is working (he thinks until every request is back, failed or not). */
+function aiBusy<T>(p: Promise<T>): Promise<T> {
+  const tell = (d: number) => window.dispatchEvent(new CustomEvent('climb:ai', { detail: d }));
+  tell(1);
+  return p.finally(() => tell(-1));
+}
+
 // One request per question at a time: a page that mounts twice (or two cards) shares the answer.
 const pending = new Map<string, Promise<unknown>>();
 
 /** Ask the server's small AI features. Throws with a readable message when it can't answer. */
 export function askAi<T>(kind: Kind, text?: string): Promise<T> {
   const id = kind + '|' + (text ?? '');
-  if (!pending.has(id)) pending.set(id, request(kind, text).finally(() => pending.delete(id)));
+  if (!pending.has(id)) pending.set(id, aiBusy(request(kind, text)).finally(() => pending.delete(id)));
   return pending.get(id) as Promise<T>;
 }
 
@@ -51,6 +58,9 @@ export function useAiNote(kind: 'brief' | 'review') {
 
 /** Slot meals go through the server's photo check (/api/meal); throws with the server's message on failure. */
 export async function mealApi<T>(body: Record<string, unknown>): Promise<T> {
+  return body.action === 'check' ? aiBusy(meal<T>(body)) : meal<T>(body); // only the photo check asks the AI
+}
+async function meal<T>(body: Record<string, unknown>): Promise<T> {
   const { data } = await supabase.auth.getSession();
   const res = await fetch('/api/meal', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + data.session?.access_token }, body: JSON.stringify(body) });
   if (!res.ok) throw new Error((await res.text()) || 'Couldn’t save that meal.');
@@ -59,6 +69,9 @@ export async function mealApi<T>(body: Record<string, unknown>): Promise<T> {
 
 /** Study quizzes go through the server (/api/study); throws with the server's message on failure. */
 export async function studyApi<T>(body: Record<string, unknown>): Promise<T> {
+  return body.action === 'status' ? study<T>(body) : aiBusy(study<T>(body)); // status is a plain read
+}
+async function study<T>(body: Record<string, unknown>): Promise<T> {
   const { data } = await supabase.auth.getSession();
   const res = await fetch('/api/study', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + data.session?.access_token }, body: JSON.stringify(body) });
   if (!res.ok) throw new Error((await res.text()) || 'Something went wrong. Try again.');

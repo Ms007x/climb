@@ -110,3 +110,70 @@ html:not(.night) .lamp-bulb { opacity: .35; }
      Default every grid to one shrinkable column; grid-cols-* utilities and inline templates still win. */
   .grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ---- Coach poses: one prop group per pose; motion only while .moving (screen loops settle after ~10 s). */
+.coach .p { display: none; }
+.coach:is(.pose-think) .p-think, .coach.pose-notes .p-notes, .coach.pose-pencil .p-pencil, .coach.pose-read .p-read,
+.coach.pose-summit .p-summit, .coach.pose-eat .p-eat, .coach.pose-sip .p-sip, .coach.pose-jog .p-jog,
+.coach.pose-coin .p-coin, .coach.pose-tick .p-tick { display: inline; }
+.coach .c-body { animation: breathe 4s ease-in-out infinite; }
+.coach .c-head, .coach .c-eyes { transform-origin: 22px 20px; transition: transform .6s ease; }
+.coach .c-mouth { transform-origin: 22px 23.8px; }
+.coach.talk .c-mouth { animation: talk .28s ease-in-out 4; }
+@keyframes talk { 50% { transform: scaleY(2.2); } }
+
+.coach.moving .dot { animation: thought 1.6s ease-in-out infinite; }
+.coach .dot { opacity: .25; }
+.coach .d2 { animation-delay: .25s !important; } .coach .d3 { animation-delay: .5s !important; }
+@keyframes thought { 0%, 100% { opacity: .25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-1.5px); } }
+.coach.pose-think .c-head { transform: rotate(-6deg); }
+
+.coach .scribble { transform-origin: 28px 32px; }
+.coach.moving .scribble { animation: scribble .7s ease-in-out infinite; }
+@keyframes scribble { 0%, 100% { transform: translate(0, 0); } 25% { transform: translate(2px, -.6px); } 50% { transform: translate(4px, .4px); } 75% { transform: translate(1.5px, 1.6px); } }
+.coach.pose-notes .c-head, .coach.pose-pencil .c-head, .coach.pose-read .c-head { transform: rotate(5deg) translateY(.5px); }
+
+.coach .tap { transform-origin: 28px 32px; }
+.coach.moving .tap { animation: tap 1.1s ease-in-out infinite; }
+@keyframes tap { 0%, 60%, 100% { transform: rotate(0); } 70% { transform: rotate(-7deg); } 80% { transform: rotate(0); } 90% { transform: rotate(-5deg); } }
+
+.coach .page { transform-origin: 38px 38px; }
+.coach.moving .page { animation: turn 3.2s ease-in-out infinite; }
+@keyframes turn { 0%, 55% { transform: scaleX(1); } 75% { transform: scaleX(0); } 76%, 95% { transform: scaleX(-1); opacity: 1; } 100% { transform: scaleX(-1); opacity: 0; } }
+
+.coach.moving.pose-summit .c-head { animation: lookup 3s ease-in-out infinite; }
+@keyframes lookup { 0%, 100% { transform: rotate(0); } 35%, 65% { transform: rotate(-12deg) translateY(-1px); } }
+
+.coach .spoon { transform-origin: 28px 32px; }
+.coach.moving .spoon { animation: spoon 2.4s ease-in-out infinite; }
+@keyframes spoon { 0%, 30%, 100% { transform: rotate(0); } 55%, 70% { transform: rotate(-58deg); } }
+.coach.moving .steam { animation: steam 2s ease-in-out infinite; }
+@keyframes steam { 0%, 100% { opacity: 0; transform: translateY(1px); } 50% { opacity: 1; transform: translateY(-1px); } }
+
+.coach .bottle { transform-origin: 28px 32px; }
+.coach.moving .bottle { animation: sip 3.4s ease-in-out infinite; }
+@keyframes sip { 0%, 35%, 100% { transform: rotate(0); } 55%, 75% { transform: rotate(-48deg); } }
+
+.coach.moving.pose-jog .c-body { animation: jog .42s ease-in-out infinite; }
+@keyframes jog { 50% { transform: translateY(-2.5px); } }
+.coach .pump { transform-origin: 28px 32px; }
+.coach.moving .pump { animation: pump .42s ease-in-out infinite alternate; }
+@keyframes pump { from { transform: rotate(18deg); } to { transform: rotate(-28deg); } }
+.coach.moving .sweat { animation: sweat 1.3s ease-in infinite; }
+@keyframes sweat { 0% { opacity: 0; transform: translate(0, 0); } 20% { opacity: 1; } 100% { opacity: 0; transform: translate(2px, 9px); } }
+
+.coach .coin { transform-origin: 37px 26px; }
+.coach.moving .coin { animation: flip 2.2s ease-in-out infinite; }
+@keyframes flip { 0%, 15%, 100% { transform: translateY(0) scaleX(1); } 35% { transform: translateY(-13px) scaleX(-.2); } 50% { transform: translateY(-16px) scaleX(1); } 65% { transform: translateY(-13px) scaleX(-.2); } 85% { transform: translateY(0) scaleX(1); } }
+
+.coach .chk { stroke-dasharray: 1; stroke-dashoffset: 0; stroke-linecap: round; }
+.coach.moving .chk { animation: check 3.6s ease-out infinite; }
+.coach.moving .c2 { animation-delay: .5s; } .coach.moving .c3 { animation-delay: 1s; }
+@keyframes check { 0% { stroke-dashoffset: 1; } 20%, 85% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: 1; } }
+
+/* Deep work: brighter lamp, eyes half shut, slow breath. */
+.coach.pose-deep .c-eyes { transform: scaleY(.35); }
+html.night .coach.pose-deep .c-glow { opacity: .35; } /* by day the lamp is ink-coloured: a glow would read as a smudge */
+.coach.pose-deep .c-body { animation-duration: 6s; }
+
+@media (prefers-reduced-motion: reduce) { .coach, .coach * { animation: none !important; transition: none !important; } }

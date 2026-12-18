@@ -164,7 +164,7 @@ export default function Fuel() {
   const bars: [string, number, number, string][] = [['Calories', eaten.kcal, goal.kcal, 'kcal'], ['Protein', eaten.protein, goal.protein, 'g'], ['Carbs', eaten.carbs, goal.carbs, 'g'], ['Fat', eaten.fat, goal.fat, 'g']];
 
   return (
-    <div className="mx-auto max-w-2xl">
+    <div className="mx-auto max-w-2xl" data-pose={over > 0 ? 'jog' : ph.now === 'meal1' || ph.now === 'meal2' ? 'eat' : 'sip'}>
       <PageHead title="Fuel" sub={status} />
       {over > 0 && (
         <p role="status" className="mt-3 rounded-2xl bg-summit px-4 py-3 font-bold text-snow">

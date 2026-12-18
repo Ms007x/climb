@@ -2,6 +2,8 @@
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { applyDaylight, isNight } from '@/lib/daylight';
+import { LOOPS, isTyping, poseFor } from '@/lib/coachPose';
+import { Coach } from './Coach';
 
 /**
  * Night mode's one idea: the climber's headlamp lights the one thing that matters on each screen.
@@ -18,6 +20,29 @@ export function Headlamp() {
   const [say, setSay] = useState('');
   const [hop, setHop] = useState(0);
   const [night, setNight] = useState(isNight);
+  // What he's acting out: AI working (thinking), a text box in use (notes), or the screen's own pose.
+  const [busy, setBusy] = useState(0);
+  const [typing, setTyping] = useState(false);
+  const [pagePose, setPagePose] = useState<string | null>(null);
+  const [moving, setMoving] = useState(true);
+  const [talk, setTalk] = useState(false);
+  const pose = poseFor({ path, busy, typing, page: pagePose });
+  useEffect(() => {
+    const ai = (e: Event) => setBusy((b) => Math.max(0, b + (e as CustomEvent<number>).detail));
+    // focusout fires before the next box gets focus, so look once focus has settled.
+    const focus = () => setTimeout(() => setTyping(isTyping(document.activeElement as HTMLInputElement | null)), 0);
+    window.addEventListener('climb:ai', ai);
+    document.addEventListener('focusin', focus); document.addEventListener('focusout', focus);
+    return () => { window.removeEventListener('climb:ai', ai); document.removeEventListener('focusin', focus); document.removeEventListener('focusout', focus); };
+  }, []);
+  useEffect(() => { // screen loops play ~10 s then settle; thinking, notes, deep work and jogging last as long as they do
+    setMoving(true);
+    if (!LOOPS.includes(pose)) return;
+    const t = setTimeout(() => setMoving(false), 10_000);
+    return () => clearTimeout(t);
+  }, [pose, path]);
+  useEffect(() => { if (!say) return; setTalk(true); const t = setTimeout(() => setTalk(false), 1200); return () => clearTimeout(t); }, [say]);
+  const readPose = () => setPagePose(shown('main [data-pose]')?.dataset.pose ?? null);
   useEffect(() => {
     const tick = () => { const n = isNight(); applyDaylight(n); setNight(n); };
     tick();
@@ -35,9 +60,10 @@ export function Headlamp() {
 
   // New screen: lamp off, then find what the page wants lit once its data has loaded.
   useEffect(() => {
-    aim(null); setSay('');
+    aim(null); setSay(''); readPose();
     let tries = 0;
     const t = setInterval(() => {
+      readPose();
       const el = shown('main [data-lamp]') ?? (tries > 8 ? shown('main [data-say]') : null);
       if (el || ++tries > 16) {
         clearInterval(t); if (!el) return;
@@ -51,12 +77,13 @@ export function Headlamp() {
   useEffect(() => {
     const main = document.querySelector('main'); if (!main) return;
     const mo = new MutationObserver(() => {
+      readPose();
       const el = target.current;
       if (el && el.isConnected) {
         const s = (el as HTMLElement).dataset.say ?? ''; setSay((x) => (x === s ? x : s));
       } else if (el) { const next = shown('main [data-lamp]'); aim(next); if (!next) setSay(''); }
     });
-    mo.observe(main, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-say', 'data-lamp'] });
+    mo.observe(main, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-say', 'data-lamp', 'data-pose'] });
     return () => mo.disconnect();
   }, []);
 
@@ -99,14 +126,7 @@ export function Headlamp() {
     <div className="headlamp">
       <canvas ref={snow} className="pointer-events-none fixed inset-0 -z-10 h-full w-full" aria-hidden="true" />
       <div className={`pointer-events-none fixed left-4 right-24 bottom-[calc(84px+env(safe-area-inset-bottom))] z-30 flex items-end gap-2.5 md:left-60 md:bottom-6 ${quiet ? 'invisible' : ''}`}>
-        <svg key={hop} width="44" height="50" viewBox="0 0 44 50" aria-hidden="true" className={`flex-none ${hop ? 'lamp-hop' : ''}`}>
-          <path d="M14 30 Q22 26 30 30 L32 48 H12 Z" fill="var(--color-summit)" />
-          <circle cx="22" cy="18" r="10" fill="var(--color-skin)" />
-          <path d="M12 16a10 10 0 0 1 20 0z" fill="#2E3856" />
-          <rect x="12" y="13.5" width="20" height="3" fill="#46527A" />
-          <circle className="lamp-bulb" cx="22" cy="13" r="3.2" fill="var(--color-lamp)" />
-          <circle cx="18.5" cy="19" r="1.4" fill="var(--color-snow)" /><circle cx="25.5" cy="19" r="1.4" fill="var(--color-snow)" />
-        </svg>
+        <Coach pose={pose} moving={moving} talk={talk} hop={hop} />
         {say && <p key={say} aria-live="polite" className="lamp-say mb-1 line-clamp-3 rounded-2xl rounded-bl-sm bg-bubble/92 px-3 py-2 text-[15px] leading-snug text-lamp shadow-sm ring-1 ring-lamp/15 backdrop-blur-sm">{say}</p>}
       </div>
     </div>

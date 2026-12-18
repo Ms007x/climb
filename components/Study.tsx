@@ -71,7 +71,7 @@ function Quiz({ courseId, onDone }: { courseId: string; onDone: () => void }) {
     </div>
   );
   return (
-    <form onSubmit={submit} className="mt-3 grid gap-4">
+    <form onSubmit={submit} className="mt-3 grid gap-4" data-pose="pencil">
       <p className="text-sm text-ink2">On: {quiz.topics.join(', ')}</p>
       {quiz.questions.map((q, i) => (
         <fieldset key={i} className="grid gap-2">
