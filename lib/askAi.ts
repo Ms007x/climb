@@ -36,7 +36,8 @@ export function useAiNote(kind: 'brief' | 'review') {
     const d = localDays(new Date().getTimezoneOffset());
     const key = `climb:ai:${kind}:${kind === 'brief' ? d.today : d.lastMonday}`;
     const kept = localStorage.getItem(key);
-    if (kept) return setText(kept);
+    if (kept) setText(kept);
+    if (kept && kind === 'review') return; // the brief changes through the day; the server answers from its cache when nothing changed
     let live = true;
     askAi<{ text: string | null }>(kind).then((r) => {
       if (!live || !r.text) return;

@@ -8,6 +8,7 @@ import { Bar, Card, Empty, Loading, Tick } from '@/components/ui';
 import { openEdit } from '@/components/Edit';
 import { blockSay, taskSay } from '@/lib/say';
 import { useAiNote } from '@/lib/askAi';
+import { localClock, phase, type Slots } from '@/lib/schedule';
 
 export default function Today() {
   const day = useToday(); // re-read "today" when the date changes
@@ -66,7 +67,11 @@ export default function Today() {
   return (
     <div className="grid gap-4 lg:grid-cols-2 lg:gap-5">
       <header className="flex items-center justify-between lg:col-span-2">
-        <b className="text-[15px]">{weekday(now)}</b>
+        <div>
+          <b className="text-[15px]">{weekday(now)}</b>
+          {(() => { const ph = phase(profile as Slots, localClock(profile.time_zone).min), h = (m: number) => m >= 60 ? `${Math.floor(m / 60)} h` : `${m} min`;
+            return <Link href="/fuel" className="block text-sm text-ink2">{{ fasting: `Fasting · Meal 1 in ${h(ph.minsToNext ?? 0)}`, meal1: 'Meal 1 window open', between: `Meal 2 in ${h(ph.minsToNext ?? 0)}`, meal2: 'Meal 2 window open', closed: 'Eating window closed' }[ph.now]}</Link>; })()}
+        </div>
         <div className="flex gap-2">
           <Link href="/insights" className="press flex min-h-11 items-center rounded-full border-[1.5px] border-line px-4 text-sm font-bold">Trail log</Link>
           <Link href="/settings" className="press flex min-h-11 items-center rounded-full border-[1.5px] border-line px-4 text-sm font-bold">Settings</Link>
