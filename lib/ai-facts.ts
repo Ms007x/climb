@@ -26,12 +26,13 @@ const LABEL: Record<string, string> = { on_plan: 'on plan', off_plan: 'off plan'
 export async function briefStamp(db: Db) {
   const { data: p } = await db.from('profiles').select('time_zone').single();
   const now = Date.now(), c = localClock(p?.time_zone ?? 'UTC', now), midnight = new Date(now - (now % 6e4) - c.min * 6e4).toISOString();
-  const [m, pl, hd] = await Promise.all([
+  const [m, pl, hd, ld] = await Promise.all([
     db.from('meals').select('id', { count: 'exact', head: true }).gte('eaten_at', midnight),
     db.from('day_plans').select('meal', { count: 'exact', head: true }).eq('day', c.date),
     db.from('health_days').select('updated_at').order('updated_at', { ascending: false }).limit(1).maybeSingle(),
+    db.from('lessons').select('id', { count: 'exact', head: true }).eq('done', true),
   ]);
-  return `${c.date}:${m.count ?? 0}:${pl.count ?? 0}:${hd.data?.updated_at?.slice(11, 16) ?? '-'}`;
+  return `${c.date}:${m.count ?? 0}:${pl.count ?? 0}:${hd.data?.updated_at?.slice(11, 16) ?? '-'}:${ld.count ?? 0}`;
 }
 
 /** Plan, meals, macros, steps and sleep for today, from the profile's own time zone. */
@@ -68,7 +69,8 @@ async function healthLines(db: Db) {
 }
 
 /** Facts for today's brief, or null when there is nothing to brief on (saves a request). */
-export async function dayFacts(db: Db, tz: number) {
+/** study: today's study lines from the server (quizzes are server-only), see lib/studyToday. */
+export async function dayFacts(db: Db, tz: number, study: string[] = []) {
   const { midnight, today } = localDays(tz);
   const iso = (t: number) => new Date(t).toISOString();
   const hm = (s: string) => new Date(new Date(s).getTime() - tz * 6e4).toISOString().slice(11, 16);
@@ -86,7 +88,7 @@ export async function dayFacts(db: Db, tz: number) {
     db.from('health_days').select('steps,sleep_min').order('day', { ascending: false }).limit(1),
   ]);
   if ([p, t, b, s, e, bu, m, w, kg, hd].some((r) => r.error)) return null;
-  const health = await healthLines(db);
+  const health = [...await healthLines(db), ...study];
   const pr = p.data!;
   const overdue = t.data!.filter((x) => new Date(x.due_at).getTime() < midnight), dueToday = t.data!.filter((x) => new Date(x.due_at).getTime() >= midnight);
   const yesterdayMin = sum(s.data!.filter((x) => new Date(x.started_at).getTime() < midnight), (x) => x.minutes);

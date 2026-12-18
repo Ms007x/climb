@@ -1,6 +1,8 @@
 import { userDb } from '@/lib/coach';
 import { ask, PROVIDERS } from '@/lib/ai';
 import { briefStamp, dayFacts, localDays, weekFacts } from '@/lib/ai-facts';
+import { admin } from '@/lib/push';
+import { studyLines } from '@/lib/studyToday';
 
 // Small AI features. Each answer is saved in ai_notes and reused, so a question is paid for once:
 //   brief  - two sentences on what to do next; refreshes when meals, the plan or watch data change
@@ -57,12 +59,12 @@ export async function POST(req: Request) {
   if (!PROVIDERS.length) return bad('AI isn’t set up on the server.', 503);
 
   const id = user.user.id + '|' + key;
-  if (!pending.has(id)) pending.set(id, answer(db, kind, key, meal, tz).finally(() => pending.delete(id)));
+  if (!pending.has(id)) pending.set(id, answer(db, kind, key, meal, tz, user.user.id).finally(() => pending.delete(id)));
   return (await pending.get(id)!).clone();
 }
 
-async function answer(db: ReturnType<typeof userDb>, kind: 'brief' | 'review' | 'meal' | 'food', key: string, meal: string, tz: number) {
-  const facts = kind === 'meal' || kind === 'food' ? meal : kind === 'brief' ? await dayFacts(db, tz) : await weekFacts(db, tz);
+async function answer(db: ReturnType<typeof userDb>, kind: 'brief' | 'review' | 'meal' | 'food', key: string, meal: string, tz: number, userId: string) {
+  const facts = kind === 'meal' || kind === 'food' ? meal : kind === 'brief' ? await dayFacts(db, tz, await studyLines(admin(), userId)) : await weekFacts(db, tz);
   if (facts === null) return Response.json({ text: null }); // nothing logged yet: no request, nothing to show
   const [system, max] = PROMPTS[kind];
   const r = await ask(system, facts, max, kind);

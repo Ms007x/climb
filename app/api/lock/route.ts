@@ -1,9 +1,11 @@
 import { admin } from '@/lib/push';
 import { hashKey, keyFrom, limited, userForKey } from '@/lib/syncKey';
 import { localClock, lockState, type MealState, type Slots } from '@/lib/schedule';
+import { studyLock } from '@/lib/study';
+import { studyFromMin, studyToday } from '@/lib/studyToday';
 
 // The iPhone "Climb Lock" shortcut asks this whenever a locked app opens. Locked means: write today's plan,
-// or log the open (or missed) meal first. It always answers 200 and fails open: any problem means unlocked,
+// or log the open (or missed) meal first, or (from the study lock time) pass today's study quiz. It always answers 200 and fails open: any problem means unlocked,
 // so a bug here can never trap him out of his phone.
 const OPEN = { locked: false, message: '', state: 'open' };
 
@@ -17,7 +19,7 @@ export async function POST(req: Request) {
     const who = await userForKey(db, key);
     if (!who) return Response.json(OPEN);
 
-    const { data: p, error: pe } = await db.from('profiles').select('time_zone, meal1_from, meal1_to, meal2_from, meal2_to').eq('id', who.id).single();
+    const { data: p, error: pe } = await db.from('profiles').select('time_zone, meal1_from, meal1_to, meal2_from, meal2_to, study_from').eq('id', who.id).single();
     if (pe || !p) return Response.json(OPEN);
     const now = Date.now(), clock = localClock(p.time_zone, now);
     const midnight = new Date(now - (now % 6e4) - clock.min * 6e4).toISOString();
@@ -28,7 +30,13 @@ export async function POST(req: Request) {
     if (e1 || e2) return Response.json(OPEN); // Supabase reports errors instead of throwing: a failed read must not lock
     const planWritten = (plans ?? []).some((r) => Array.isArray(r.items) && r.items.length > 0);
     const l = lockState({ slots: p as Slots, min: clock.min, planWritten, resolved: (meals ?? []) as MealState[] });
-    return Response.json({ ...l, state: l.locked ? 'locked' : 'open' }); // state: plain text the Shortcut's If can compare
+    if (l.locked) return Response.json({ ...l, state: 'locked' }); // state: plain text the Shortcut's If can compare
+    const from = studyFromMin(p.study_from);
+    if (from == null || clock.min < from) return Response.json(OPEN);
+    const study = await studyToday(db, who.id, clock.date);
+    if (!study) return Response.json(OPEN);
+    const s = studyLock({ min: clock.min, from, due: study.filter((c) => !c.passed) });
+    return Response.json({ ...s, state: s.locked ? 'locked' : 'open' });
   } catch {
     return Response.json(OPEN);
   }
