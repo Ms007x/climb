@@ -43,7 +43,8 @@ html.night {
 
 :root { color-scheme: light; }
 html, body { background: var(--color-snow); color: var(--color-granite); }
-html.night, html.night body { background: radial-gradient(120% 60% at 50% 100%, #1C2540 0, var(--color-snow) 60%) fixed, var(--color-snow); }
+html.night body { background: transparent; }
+html.night { background: radial-gradient(120% 60% at 50% 100%, #1C2540 0, var(--color-snow) 60%) fixed, var(--color-snow); }
 body { -webkit-tap-highlight-color: transparent; }
 a, button { touch-action: manipulation; }
 .sign { font-family: var(--font-sign); font-weight: 800; letter-spacing: 0.005em; line-height: 0.95; }
@@ -89,35 +90,20 @@ input, select, textarea { font-size: 16px; } /* stops iOS zooming on focus */
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }
 
-/* ---- Headlamp: the dark layer is lit where the beam cone or its pool of light falls; the top stays moonlit. */
-@property --tx { syntax: '<length>'; inherits: true; initial-value: 50vw; }
-@property --ty { syntax: '<length>'; inherits: true; initial-value: 40vh; }
-@property --ang { syntax: '<angle>'; inherits: true; initial-value: 20deg; }
-@property --r { syntax: '<length>'; inherits: true; initial-value: 0px; }
-@property --len { syntax: '<length>'; inherits: true; initial-value: 0px; }
-.headlamp { --cx: 40px; --cy: 90vh;
-  transition: --tx .8s cubic-bezier(.6,0,.2,1), --ty .8s cubic-bezier(.6,0,.2,1), --ang .8s cubic-bezier(.6,0,.2,1), --r .8s ease, --len .8s cubic-bezier(.6,0,.2,1); }
-.headlamp.tracking { transition: none; }
-.lamp-dark { position: fixed; inset: 0; z-index: 20; pointer-events: none; background: rgba(8,11,21,.7);
-  -webkit-mask: radial-gradient(var(--r) calc(var(--r) * .45) at var(--tx) var(--ty), transparent 0, transparent 55%, #000 100%),
-    linear-gradient(rgba(0,0,0,.45) 0, rgba(0,0,0,.45) 140px, #000 230px);
-  -webkit-mask-composite: source-in; mask-composite: intersect; }
-/* The shaft of light: a soft triangle from the lamp to the target, ending where the pool begins. */
-.lamp-beam { position: fixed; z-index: 20; pointer-events: none; width: 110px; left: calc(var(--cx) - 55px); top: calc(var(--cy) - var(--len));
-  height: var(--len); transform-origin: 50% 100%; transform: rotate(var(--ang)); clip-path: polygon(50% 100%, 0 0, 100% 0);
-  background: linear-gradient(to top, rgba(255,214,150,.22), rgba(255,214,150,.06)); mix-blend-mode: screen; filter: blur(3px); }
-.lamp-glow { position: fixed; inset: 0; z-index: 20; pointer-events: none; mix-blend-mode: screen;
-  background: radial-gradient(var(--r) calc(var(--r) * .42) at var(--tx) var(--ty), rgba(255,200,120,.2), transparent 75%); }
+/* ---- Headlamp: the lit card glows warm; the light lives on the card, so it scrolls with it natively. */
+/* Inverted cards (brief, weekly review) would glare white at night: lift them to slate instead. */
+html.night .card-dark { background: #2A3352; color: var(--color-granite); }
 html.night [data-lit] { color: #FFF6E6; }
-/* By day the lamp is off: no dark, no beam, no snow. The climber still talks. */
-html:not(.night) :is(.lamp-dark, .lamp-glow, .lamp-beam) { display: none; }
-html:not(.night) .lamp-bulb { animation: none; opacity: .35; }
+html.night section[data-lit] { box-shadow: 0 0 0 1px rgba(255,212,138,.35), 0 0 36px -6px rgba(255,200,120,.35); }
+/* Rows and links have square edges: a soft rounded wash instead of a ring. */
+html.night :not(section)[data-lit] { background-image: linear-gradient(rgba(255,212,138,.07), rgba(255,212,138,.07)); box-shadow: 0 0 0 8px rgba(255,212,138,.07); }
+html.night :not(section)[data-lit]:not([class*="rounded"]) { border-radius: 14px; }
+html.night :is([data-lamp], [data-say]) { transition: box-shadow .5s ease, color .5s ease; }
+/* By day the lamp is off: no glow, no snow. The climber still talks. */
+html:not(.night) .lamp-bulb { opacity: .35; }
 .lamp-say { animation: fade .35s ease both; }
-.lamp-bulb { animation: flick 6s infinite; }
-@keyframes flick { 0%, 96%, 100% { opacity: 1; } 97% { opacity: .5; } }
 .lamp-hop { animation: lamphop .6s cubic-bezier(.3,1.5,.5,1); }
 @keyframes lamphop { 40% { transform: translateY(-14px); } }
-@media (prefers-reduced-motion: reduce) { .headlamp { transition: none; } }
 
 @layer base {
   /* A grid's implicit column grows to its widest child, so one long title or amount widened the whole page.

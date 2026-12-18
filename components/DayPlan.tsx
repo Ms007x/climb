@@ -52,8 +52,9 @@ export function DayPlan({ profile, plans, foods, date, min, goal }: { profile: P
   const total = macrosOf([...items(1), ...items(2)], foods);
   const over = total.kcal > goal.kcal || total.carbs > goal.carbs || total.fat > goal.fat;
   const written = plans.some((p) => p.items.length);
+  const late = !planEditable(profile as Slots, 2, min); // both meals fixed: nothing left to write today
   return (
-    <Card className="mt-4" label="Today's plan" lamp={!written} say={written ? 'Plan’s set. Eat what you wrote.' : 'Write today’s plan before Meal 1. It locks when the meal starts.'}>
+    <Card className="mt-4" label="Today's plan" lamp={!written && !late} say={written ? 'Plan’s set. Eat what you wrote.' : late ? 'Today’s plan is closed. Write tomorrow’s in the morning.' : 'Write today’s plan before Meal 1. It locks when the meal starts.'}>
       <b>Today’s plan</b>
       {([1, 2] as const).map((n) => {
         const open = planEditable(profile as Slots, n, min);

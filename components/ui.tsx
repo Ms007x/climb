@@ -5,7 +5,7 @@ import { ClimberHead } from './Climber';
 import { clipIn } from './Headlamp';
 
 export function Card({ children, className = '', dark = false, label, lamp, say }: { children: ReactNode; className?: string; dark?: boolean; label?: string; lamp?: boolean; say?: string }) {
-  return <section aria-label={label} data-lamp={lamp ? '' : undefined} data-say={say} className={`rounded-3xl p-4 ${dark ? 'bg-granite text-snow' : 'bg-card'} ${className}`}>{children}</section>;
+  return <section aria-label={label} data-lamp={lamp ? '' : undefined} data-say={say} className={`rounded-3xl p-4 ${dark ? 'card-dark bg-granite text-snow' : 'bg-card'} ${className}`}>{children}</section>;
 }
 
 export function PageHead({ title, sub, back, right }: { title: ReactNode; sub?: ReactNode; back?: string; right?: ReactNode }) {

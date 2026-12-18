@@ -60,7 +60,7 @@ function Slot({ n, profile, meals, plan, foods, min }: { n: 1 | 2; profile: Prof
   );
   if (min < toMin(from)) return <li className="border-b border-sky py-3 last:border-0">{head}<p className="text-sm text-ink2">Opens at {hm(from)}. Take the photo then.</p></li>;
   if (min >= toMin(to)) return (
-    <li className="border-b border-sky py-3 last:border-0" data-lamp="">
+    <li className="border-b border-sky py-3 last:border-0" data-lamp="" data-say={`Meal ${n} closed without a photo. Tell me what you ate, or tap Nothing.`}>
       {head}
       <p className="mt-1 text-[15px] font-bold text-summit">Meal {n} was missed. What did you eat instead?</p>
       <ItemsEditor items={items} foods={foods} onChange={setItems} />
@@ -71,7 +71,7 @@ function Slot({ n, profile, meals, plan, foods, min }: { n: 1 | 2; profile: Prof
     </li>
   );
   return (
-    <li className="border-b border-sky py-3 last:border-0" data-lamp="">
+    <li className="border-b border-sky py-3 last:border-0" data-lamp="" data-say={`Meal ${n} is open. Photo what you planned before ${hm(to)}.`}>
       {head}
       {!check ? (
         <div className="mt-2 flex flex-wrap gap-2">
