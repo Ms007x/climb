@@ -268,3 +268,9 @@ export async function deleteTask(t: Task) {
     })().then(ok, fail),
   }));
 }
+
+/** Undo of a lesson delete. A done lesson on a daily plan that no quiz passed (ticked by hand earlier) comes back not done. */
+export async function restoreLesson(l: Lesson) {
+  const r = await supabase.from('lessons').insert(l);
+  return r.error?.code === 'P0001' ? supabase.from('lessons').insert({ ...l, done: false }) : r;
+}

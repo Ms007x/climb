@@ -38,7 +38,8 @@ export async function POST(req: Request) {
   if (limited('study:' + uid, 20)) return bad('Too many requests, give it a minute.', 429);
 
   let b: { action?: string; course_id?: string; text?: string; quiz_id?: string; answers?: unknown };
-  try { b = JSON.parse((await req.text()).slice(0, 10_000)); } catch { return bad('Bad request'); }
+  // 8,000 syllabus characters can double when JSON-escaped
+  try { b = JSON.parse((await req.text()).slice(0, 20_000)); } catch { return bad('Bad request'); }
   const server = admin();
   const log = (attempts: unknown, by: string | null) =>
     db.from('coach_runs').insert({ attempts, answered_by: by }).then(({ error }) => { if (error) console.error('ai log failed', error.message); });
@@ -55,14 +56,18 @@ export async function POST(req: Request) {
     // New lessons go after any the course already has.
     const { data: had } = await db.from('lessons').select('camp').eq('course_id', course.id);
     const base = (had ?? []).length ? Math.max(...had!.map((l) => l.camp)) : 0;
-    const rows = raw.slice(0, 60).flatMap((x) => {
+    // One insert gives every row the same now(): stamp each a millisecond apart so the syllabus order holds.
+    const t0 = Date.now();
+    const rows = raw.slice(0, 60).flatMap((x, i) => {
       const title = clip(x?.title, 80), camp = Math.round(Number(x?.camp));
-      return title ? [{ course_id: course.id, title, notes: clip(x?.notes, 200) || null, camp: base + (camp >= 1 && camp <= 12 ? camp : 1) }] : [];
+      return title ? [{ course_id: course.id, title, notes: clip(x?.notes, 200) || null, camp: Math.min(50, base + (camp >= 1 && camp <= 12 ? camp : 1)),
+        created_at: new Date(t0 + i).toISOString() }] : [];
     });
     if (!rows.length) return bad('Couldn’t read that syllabus. Try a cleaner topic list.', 502);
     const { error } = await db.from('lessons').insert(rows);
     if (error) return bad('Couldn’t save the lessons. Try again.', 500);
-    await db.from('courses').update({ camps: Math.max(course.camps ?? 1, ...rows.map((x) => x.camp)) }).eq('id', course.id);
+    const { error: ce } = await db.from('courses').update({ camps: Math.max(course.camps ?? 1, ...rows.map((x) => x.camp)) }).eq('id', course.id);
+    if (ce) console.error('camps update failed', ce.message); // lessons are saved; the course page still shows camps that hold lessons
     return Response.json({ added: rows.length });
   }
 
@@ -141,7 +146,11 @@ export async function POST(req: Request) {
     const { data: saved } = await server.from('study_quizzes').update({ answers, score, passed })
       .eq('id', quiz.id).is('answers', null).select('id');
     if (!saved?.length) return bad('Already answered. Take a new quiz.');
-    if (passed) await server.from('lessons').update({ done: true }).in('id', quiz.lesson_ids).eq('user_id', uid);
+    if (passed) {
+      const mark = () => server.from('lessons').update({ done: true }).in('id', quiz.lesson_ids).eq('user_id', uid);
+      const { error: me } = await mark();
+      if (me && (await mark()).error) console.error('marking passed lessons failed', quiz.id, me.message);
+    }
 
     let m = 0;
     const review = qs.map((q, i) => q.options

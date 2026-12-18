@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { act, deleteTask, supabase, useProfile, useRows, type Block, type Course, type Deposit, type Expense, type Goal, type Lesson, type Meal, type Repeat, type Resource, type Session, type Task } from '@/lib/db';
+import { act, deleteTask, restoreLesson, supabase, useProfile, useRows, type Block, type Course, type Deposit, type Expense, type Goal, type Lesson, type Meal, type Repeat, type Resource, type Session, type Task } from '@/lib/db';
 import { REPEAT_LABEL } from '@/lib/parse';
 import { Field, Sheet, btnCls, btnGhost, inputCls } from './ui';
 
@@ -232,7 +232,7 @@ function EditLesson({ lesson, camps, onClose }: { lesson: Lesson; camps: number;
       () => supabase.from('lessons').update({ title: t0, camp: c0, done: d0 }).eq('id', lesson.id)))) onClose();
   }
   async function remove() {
-    if (await act(supabase.from('lessons').delete().eq('id', lesson.id), 'Lesson deleted', () => supabase.from('lessons').insert(lesson))) onClose();
+    if (await act(supabase.from('lessons').delete().eq('id', lesson.id), 'Lesson deleted', () => restoreLesson(lesson))) onClose();
   }
   // Any camp up to one past the last, so a lesson can start a new camp.
   const options = Array.from({ length: Math.max(camps, lesson.camp) + 1 }, (_, i) => i + 1);

@@ -12,6 +12,12 @@ test('portion is the next N undone lessons, camp first then created order', () =
   assert.deepEqual(portion(ls, 0), []);
 });
 
+test('portion breaks a created_at tie by id, so every caller picks the same lessons', () => {
+  const t = '2026-01-01T00:00:00Z', ls = [L('c', 1, t), L('a', 1, t), L('b', 1, t)];
+  assert.deepEqual(portion(ls, 2).map((l) => l.id), ['a', 'b']);
+  assert.deepEqual(portion([...ls].reverse(), 2).map((l) => l.id), ['a', 'b']);
+});
+
 test('finish date counts study days from today', () => {
   assert.equal(finishDate(7, 2, '2026-12-18'), '2026-12-21');
   assert.equal(finishDate(1, 3, '2026-12-31'), '2026-12-31');

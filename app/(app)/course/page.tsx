@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
-import { act, supabase, toast, useRows, type Course, type Lesson, type Resource } from '@/lib/db';
+import { act, restoreLesson, supabase, toast, useRows, type Course, type Lesson, type Resource } from '@/lib/db';
 import { Card, Empty, Loading, PageHead, Tick, btnCls, btnGhost, inputCls } from '@/components/ui';
 import { ClimberHead } from '@/components/Climber';
 import { openEdit } from '@/components/Edit';
@@ -58,7 +58,9 @@ export default function CoursePath() {
     const c = course!, kept = ls, res = resources!.filter((r) => r.course_id === id).map((r) => r.id);
     const ses = ((await supabase.from('study_sessions').select('id').eq('course_id', id)).data ?? []).map((x) => x.id);
     const undo = async () => {
-      const steps = [supabase.from('courses').insert(c), kept.length && supabase.from('lessons').insert(kept),
+      // The course comes back with its daily plan off until its lessons are in: hand-ticked lessons would be refused otherwise.
+      const steps = [supabase.from('courses').insert({ ...c, per_day: 0 }), kept.length && supabase.from('lessons').insert(kept),
+        c.per_day > 0 && supabase.from('courses').update({ per_day: c.per_day }).eq('id', c.id),
         res.length && supabase.from('resources').update({ course_id: c.id }).in('id', res),
         ses.length && supabase.from('study_sessions').update({ course_id: c.id }).in('id', ses)];
       for (const q of steps) if (q) { const { error } = await q; if (error) return { error }; }
@@ -104,7 +106,7 @@ export default function CoursePath() {
                     className="flex items-center gap-1 border-b border-sky last:border-0">
                     <Tick done={l.done} label={`${l.done ? 'Mark not done' : 'Mark done'}: ${l.title}`} onClick={() => (course.per_day > 0 && !l.done ? toast('Lessons on a daily plan finish by passing the quiz.') : act(supabase.from('lessons').update({ done: !l.done }).eq('id', l.id)))} />
                     <button onClick={() => openEdit({ lesson: l, camps })} aria-label={`Edit ${l.title}`} className={`min-h-11 min-w-0 flex-1 text-left ${l.done ? 'text-ink3 line-through' : ''}`}>{l.title}</button>
-                    <button onClick={() => act(supabase.from('lessons').delete().eq('id', l.id), 'Lesson deleted', () => supabase.from('lessons').insert(l))} aria-label={`Delete ${l.title}`} className="min-h-11 px-2 text-sm text-ink3 underline">Delete</button>
+                    <button onClick={() => act(supabase.from('lessons').delete().eq('id', l.id), 'Lesson deleted', () => restoreLesson(l))} aria-label={`Delete ${l.title}`} className="min-h-11 px-2 text-sm text-ink3 underline">Delete</button>
                   </li>
                 ))}
               </ul>

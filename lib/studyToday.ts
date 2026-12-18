@@ -16,7 +16,7 @@ export async function studyToday(db: ReturnType<typeof admin>, userId: string, d
   ]);
   if (e1 || e2) return null;
   if (!courses?.length) return [];
-  const { data: lessons, error: e3 } = await db.from('lessons').select('course_id, title, camp, done, created_at').eq('user_id', userId).in('course_id', courses.map((c) => c.id));
+  const { data: lessons, error: e3 } = await db.from('lessons').select('id, course_id, title, camp, done, created_at').eq('user_id', userId).in('course_id', courses.map((c) => c.id));
   if (e3) return null;
   return courses.flatMap((c) => {
     const passed = (passes ?? []).some((p) => p.course_id === c.id);

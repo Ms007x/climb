@@ -6,9 +6,9 @@ export type Q = { q: string; options?: string[]; answer?: number; ideal?: string
 export const PASS = 4, GAP_MIN = 10, PER_DAY_MAX = 6;
 
 /** Today's portion: the next N lessons not done yet. Missed days need no catch-up: the portion just stays put. */
-export function portion<L extends { done: boolean; camp: number; created_at: string }>(lessons: L[], perDay: number): L[] {
+export function portion<L extends { id: string; done: boolean; camp: number; created_at: string }>(lessons: L[], perDay: number): L[] {
   return lessons.filter((l) => !l.done)
-    .sort((a, b) => a.camp - b.camp || a.created_at.localeCompare(b.created_at))
+    .sort((a, b) => a.camp - b.camp || a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id))
     .slice(0, Math.max(0, perDay));
 }
 

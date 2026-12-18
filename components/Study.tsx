@@ -12,11 +12,23 @@ type Review = { q: string; yours: string; right: string; ok: boolean; why: strin
 
 const nice = (d: string) => new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
 
-/** Today's quiz state from the server (quizzes are server-only). Re-reads when told to. */
+/** Today's quiz state from the server (quizzes are server-only). Re-reads when told to, when the app comes back
+ *  to the front (a new day), and the moment a retry wait runs out. Null until it loads, or if it can't. */
 export function useStudyStatus() {
   const [s, setS] = useState<Status | null>(null);
   const load = useCallback(() => { studyApi<Status>({ action: 'status' }).then(setS).catch(() => {}); }, []);
-  useEffect(load, [load]);
+  useEffect(() => {
+    load();
+    const wake = () => document.visibilityState === 'visible' && load();
+    document.addEventListener('visibilitychange', wake);
+    return () => document.removeEventListener('visibilitychange', wake);
+  }, [load]);
+  const wait = Math.min(...Object.values(s?.courses ?? {}).map((c) => (c.wait && !c.passed ? c.wait : Infinity)));
+  useEffect(() => {
+    if (!Number.isFinite(wait)) return;
+    const t = setTimeout(load, wait * 6e4 + 2000);
+    return () => clearTimeout(t);
+  }, [s, wait, load]);
   return [s, load] as const;
 }
 
@@ -96,8 +108,8 @@ export function StudyCard({ course, lessons, status, reload }: { course: Course;
   }
 
   return (
-    <Card label="Daily plan" lamp={course.per_day > 0 && !!part.length && !st?.passed}
-      say={course.per_day === 0 ? 'Set topics a day and I’ll quiz you on each day’s portion.' : st?.passed ? 'Passed today. The next topics unlock tomorrow.' : part.length ? `Today: ${part.map((l) => l.title).join(', ')}. Study it, then take the quiz.` : 'Every lesson is done. Summit.'}>
+    <Card label="Daily plan" lamp={!!status && course.per_day > 0 && !!part.length && !st?.passed}
+      say={!status && course.per_day > 0 ? undefined : course.per_day === 0 ? 'Set topics a day and I’ll quiz you on each day’s portion.' : st?.passed ? 'Passed today. The next topics unlock tomorrow.' : part.length ? `Today: ${part.map((l) => l.title).join(', ')}. Study it, then take the quiz.` : 'Every lesson is done. Summit.'}>
       <div className="flex items-center justify-between gap-3">
         <b className="text-[17px]">Daily plan</b>
         <label className="flex items-center gap-2 text-sm text-ink2">Topics a day
@@ -117,7 +129,7 @@ export function StudyCard({ course, lessons, status, reload }: { course: Course;
           )}
           {!st?.passed && part.length > 0 && (quizzing
             ? <Quiz courseId={course.id} onDone={() => { setQuizzing(false); reload(); }} />
-            : <button onClick={() => setQuizzing(true)} disabled={!status || st?.wait === null || (st?.wait ?? 0) > 0} className={btnCls + ' mt-3 w-full'}>
+            : <button onClick={() => setQuizzing(true)} disabled={st?.wait === null || (st?.wait ?? 0) > 0} className={btnCls + ' mt-3 w-full'}>
                 {st?.wait === null ? 'No quizzes left today' : (st?.wait ?? 0) > 0 ? `Next quiz in ${st!.wait} min` : 'Test me'}
               </button>)}
         </>
@@ -148,7 +160,7 @@ export function TodaySyllabus({ courses, lessons }: { courses: Course[]; lessons
   if (!daily.length) return null;
   const todo = daily.filter((x) => !x.passed);
   return (
-    <Card className="mt-4" label="Today’s syllabus" lamp={!!todo.length} say={todo.length ? `Today: ${todo[0].part.map((l) => l.title).join(', ')}. Study it, then pass the quiz.` : 'All of today’s quizzes passed. Good climbing.'}>
+    <Card className="mt-4" label="Today’s syllabus" lamp={!!status && !!todo.length} say={!status ? undefined : todo.length ? `Today: ${todo[0].part.map((l) => l.title).join(', ')}. Study it, then pass the quiz.` : 'All of today’s quizzes passed. Good climbing.'}>
       <b>Today’s syllabus</b>
       <ul className="mt-1">
         {daily.map(({ c, part, passed }) => (
