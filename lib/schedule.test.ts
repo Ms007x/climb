@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { localClock, lockState, phase, planEditable, sleepLock, slotAt } from './schedule.ts';
+import { localClock, lockState, nightPhase, phase, planEditable, sleepLock, slotAt } from './schedule.ts';
 
 const slots = { meal1_from: '13:00', meal1_to: '14:00', meal2_from: '20:30:00', meal2_to: '21:00' };
 const at = (h: number, m = 0) => h * 60 + m;
@@ -45,4 +45,16 @@ test('bedtime lock: 7 hours from bedtime, across midnight, off when unset', () =
   assert.match(sleepLock('23:00', at(1)).message, /06:00/);
   assert.equal(sleepLock('01:00', at(7, 59)).locked, true);
   assert.equal(sleepLock('01:00', at(0, 30)).locked, false);
+});
+
+test('night phase: wind-down an hour before bedtime, sleep for 7 h, 10 pm default with no bedtime', () => {
+  assert.equal(nightPhase('23:00', at(21, 59)), 'day');
+  assert.equal(nightPhase('23:00', at(22)), 'wind-down');
+  assert.equal(nightPhase('23:00', at(1)), 'sleep');
+  assert.equal(nightPhase('23:00', at(6)), 'day');
+  assert.equal(nightPhase('00:30', at(23, 45)), 'wind-down');
+  assert.equal(nightPhase(null, at(21, 30)), 'day');
+  assert.equal(nightPhase(null, at(22, 30)), 'sleep');
+  assert.equal(nightPhase(null, at(4)), 'sleep');
+  assert.equal(nightPhase(null, at(5)), 'day');
 });

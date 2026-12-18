@@ -2,7 +2,7 @@
 import type { userDb } from './coach';
 import { macrosOf, type Food, type PlanItem } from './foods.ts';
 import { dayGoal, overBy, stepGoal, sumMacros, walkFor } from './goals.ts';
-import { localClock, phase, SLEEP_MIN, type Slots } from './schedule.ts';
+import { localClock, nightPhase, phase, SLEEP_MIN, type Slots } from './schedule.ts';
 
 type Db = ReturnType<typeof userDb>;
 const DAY = 864e5;
@@ -24,7 +24,7 @@ const LABEL: Record<string, string> = { on_plan: 'on plan', off_plan: 'off plan'
 
 /** What changes the brief: today's meals, the plan, the latest watch sync. Part of the brief's cache key, so it refreshes then. */
 export async function briefStamp(db: Db) {
-  const { data: p } = await db.from('profiles').select('time_zone').single();
+  const { data: p } = await db.from('profiles').select('time_zone,bedtime').single();
   const now = Date.now(), c = localClock(p?.time_zone ?? 'UTC', now), midnight = new Date(now - (now % 6e4) - c.min * 6e4).toISOString();
   const [m, pl, hd, ld] = await Promise.all([
     db.from('meals').select('id', { count: 'exact', head: true }).gte('eaten_at', midnight),
@@ -32,7 +32,7 @@ export async function briefStamp(db: Db) {
     db.from('health_days').select('updated_at').order('updated_at', { ascending: false }).limit(1).maybeSingle(),
     db.from('lessons').select('id', { count: 'exact', head: true }).eq('done', true),
   ]);
-  return `${c.date}:${m.count ?? 0}:${pl.count ?? 0}:${hd.data?.updated_at?.slice(11, 16) ?? '-'}:${ld.count ?? 0}`;
+  return `${c.date}:${nightPhase(p?.bedtime ?? null, c.min)}:${m.count ?? 0}:${pl.count ?? 0}:${hd.data?.updated_at?.slice(11, 16) ?? '-'}:${ld.count ?? 0}`;
 }
 
 /** Plan, meals, macros, steps and sleep for today, from the profile's own time zone. */
@@ -53,7 +53,9 @@ async function healthLines(db: Db) {
   const ph = phase(p as Slots, c.min), meals = m.data ?? [];
   const span = (x: number) => (x >= 60 ? `${Math.floor(x / 60)} h ${x % 60} min` : `${x} min`);
   const stepsGoal = p.step_goal ?? stepGoal(null), today = hd.data?.day === c.date ? hd.data : null;
+  const hhmm = `${String(Math.floor(c.min / 60)).padStart(2, '0')}:${String(c.min % 60).padStart(2, '0')}`;
   return [
+    `Local time now: ${hhmm}. ${{ day: 'Daytime.', 'wind-down': 'WIND-DOWN: bedtime within the hour.', sleep: 'SLEEP TIME: they should be asleep, not on the phone.' }[nightPhase(p.bedtime, c.min)]}`,
     `Now: ${{ fasting: `fasting, Meal 1 opens in ${span(ph.minsToNext ?? 0)}`, meal1: 'Meal 1 window is open', between: `between meals, Meal 2 opens in ${span(ph.minsToNext ?? 0)}`, meal2: 'Meal 2 window is open', closed: 'eating window closed for today' }[ph.now]}.`,
     plan(1).length || plan(2).length
       ? `Plan: ${([1, 2] as const).map((n) => `Meal ${n} = ${plan(n).map((i) => `${i.name} ${i.grams} g`).join(', ') || 'nothing planned'}`).join('; ')}.`

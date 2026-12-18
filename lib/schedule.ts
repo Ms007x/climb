@@ -51,3 +51,11 @@ export function sleepLock(bedtime: string | null, min: number) {
   const hhmm = `${String(Math.floor(end / 60)).padStart(2, '0')}:${String(end % 60).padStart(2, '0')}`;
   return { locked: true, message: `Bedtime ra. Phone down, padukko: 7 hours sleep. Apps open at ${hhmm}.` };
 }
+
+/** Where the night is: 'sleep' inside the bedtime lock (or 10 pm to 5 am with no bedtime), 'wind-down' the hour before bedtime. */
+export function nightPhase(bedtime: string | null, min: number): 'day' | 'wind-down' | 'sleep' {
+  if (!bedtime) return min >= 22 * 60 || min < 5 * 60 ? 'sleep' : 'day';
+  if (sleepLock(bedtime, min).locked) return 'sleep';
+  const toBed = (+bedtime.slice(0, 2) * 60 + +bedtime.slice(3, 5) - min + 1440) % 1440;
+  return toBed <= 60 ? 'wind-down' : 'day';
+}
