@@ -115,7 +115,7 @@ function WatchSync({ profile }: { profile: Profile }) {
   );
 }
 
-const FEATURE: Record<string, string> = { brief: 'Daily brief', review: 'Weekly review', meal: 'Meal guesses', food: 'Food lookups', photo: 'Meal photos' };
+const FEATURE: Record<string, string> = { brief: 'Daily brief', review: 'Weekly review', meal: 'Meal guesses', food: 'Food lookups', photo: 'Meal photos', syllabus: 'Syllabus splits', quiz: 'Study quizzes', grade: 'Quiz grading' };
 
 // Tokens the AI used today, from the AI log (every answer records what it cost). Coach answers have no feature tag.
 function AiToday() {
@@ -153,7 +153,7 @@ export default function Settings() {
   const [push, setPush] = useState<'unsupported' | 'install' | 'off' | 'on' | 'blocked'>('off');
 
   useEffect(() => {
-    if (profile) setForm(Object.fromEntries([...GOALS.map(([k]) => [k, String(profile[k])]), ['currency', profile.currency], ['monthly_income', profile.monthly_income == null ? '' : String(profile.monthly_income)]]));
+    if (profile) setForm(Object.fromEntries([...GOALS.map(([k]) => [k, String(profile[k])]), ['currency', profile.currency], ['monthly_income', profile.monthly_income == null ? '' : String(profile.monthly_income)], ['study_from', profile.study_from?.slice(0, 5) ?? '']]));
   }, [profile?.id]); // eslint-disable-line react-hooks/exhaustive-deps -- fill once: a background sync must not wipe typing
 
   useEffect(() => {
@@ -171,7 +171,7 @@ export default function Settings() {
     e.preventDefault();
     // Goals are whole numbers of at least 1 (they divide charts); the money target may be 0 or have cents.
     const row = Object.fromEntries(GOALS.map(([k]) => [k, k === 'saving_target' ? Math.max(0, +form[k] || 0) : Math.max(1, Math.round(+form[k] || 1))]).map(([k, v]) => [k, Math.min(v as number, MAX[k as keyof Profile] ?? Infinity)]));
-    await act(supabase.from('profiles').update({ ...row, currency: form.currency, monthly_income: form.monthly_income === '' ? null : Math.min(Math.max(0, +form.monthly_income || 0), 1e9) }).eq('id', profile!.id), 'Goals saved');
+    await act(supabase.from('profiles').update({ ...row, currency: form.currency, study_from: form.study_from || null, monthly_income: form.monthly_income === '' ? null : Math.min(Math.max(0, +form.monthly_income || 0), 1e9) }).eq('id', profile!.id), 'Goals saved');
   }
 
   async function enable() {
@@ -234,6 +234,9 @@ export default function Settings() {
                 {['₹', '$', '€', '£', '¥'].map((c) => <option key={c}>{c}</option>)}
               </select>
             </Field>
+            <div className="col-span-2"><Field label="Study lock from (apps lock until today’s quizzes pass; empty = off)">
+              <input type="time" value={form.study_from ?? ''} onChange={(e) => setForm({ ...form, study_from: e.target.value })} className={inputCls} />
+            </Field></div>
           </div>
           <button className={btnCls + ' mt-4 w-full'}>Save goals</button>
         </Card>

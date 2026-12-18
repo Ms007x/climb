@@ -6,6 +6,7 @@ import { act, supabase, toast, useRows, type Course, type Lesson, type Resource 
 import { Card, Empty, Loading, PageHead, Tick, btnCls, btnGhost, inputCls } from '@/components/ui';
 import { ClimberHead } from '@/components/Climber';
 import { openEdit } from '@/components/Edit';
+import { StudyCard, useStudyStatus } from '@/components/Study';
 
 export default function CoursePath() {
   const id = useSearchParams().get('id') ?? '';
@@ -14,6 +15,7 @@ export default function CoursePath() {
   const lessons = useRows<Lesson>('lessons', { order: 'created_at' });
   const resources = useRows<Resource>('resources', { order: 'created_at' });
   const [picked, setPicked] = useState<number | null>(null);
+  const [status, reloadStatus] = useStudyStatus();
   const [title, setTitle] = useState('');
   const [link, setLink] = useState({ url: '', title: '' });
   if (!courses || !lessons || !resources) return <Loading />;
@@ -90,7 +92,8 @@ export default function CoursePath() {
         </svg>
 
         <div>
-          <Card label={`Camp ${camp}`}>
+          <StudyCard course={course} lessons={ls} status={status} reload={reloadStatus} />
+          <Card className="mt-3" label={`Camp ${camp}`}>
             <div className="flex items-center justify-between"><b className="text-[17px]">{camp === 1 ? 'Base camp' : camp === camps && camps > 1 ? 'Summit' : 'Camp ' + camp}</b>
               {camp === current && <span className="flex items-center gap-1 text-sm text-ink2"><ClimberHead size={18} />You’re here</span>}</div>
             {inCamp.length === 0 ? <Empty>No lessons at this camp yet.</Empty> : (
@@ -99,7 +102,7 @@ export default function CoursePath() {
                   <li key={l.id} data-lamp={l === nextLesson ? '' : undefined}
                     data-say={l.done ? `${l.title} is done. Revise it in a few days so it sticks.` : l === nextLesson ? `${l.title} is next. Finish it and you're closer to ${camp === camps ? 'the summit' : 'camp ' + (camp + 1)}.` : `${l.title} comes after ${nextLesson?.title ?? 'this'}.`}
                     className="flex items-center gap-1 border-b border-sky last:border-0">
-                    <Tick done={l.done} label={`${l.done ? 'Mark not done' : 'Mark done'}: ${l.title}`} onClick={() => act(supabase.from('lessons').update({ done: !l.done }).eq('id', l.id))} />
+                    <Tick done={l.done} label={`${l.done ? 'Mark not done' : 'Mark done'}: ${l.title}`} onClick={() => (course.per_day > 0 && !l.done ? toast('Lessons on a daily plan finish by passing the quiz.') : act(supabase.from('lessons').update({ done: !l.done }).eq('id', l.id)))} />
                     <button onClick={() => openEdit({ lesson: l, camps })} aria-label={`Edit ${l.title}`} className={`min-h-11 min-w-0 flex-1 text-left ${l.done ? 'text-ink3 line-through' : ''}`}>{l.title}</button>
                     <button onClick={() => act(supabase.from('lessons').delete().eq('id', l.id), 'Lesson deleted', () => supabase.from('lessons').insert(l))} aria-label={`Delete ${l.title}`} className="min-h-11 px-2 text-sm text-ink3 underline">Delete</button>
                   </li>

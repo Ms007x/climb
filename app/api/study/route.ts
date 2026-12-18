@@ -9,6 +9,7 @@ import { PASS, gradeMcq, parseGrade, parseQuiz, portion, quizWait, type Q } from
 //   split  - a pasted syllabus -> lessons (title + a one-line note), grouped into camps
 //   quiz   - today's portion of a daily course -> 5 questions (answers stay here)
 //   answer - his answers -> score; a pass (4 of 5) marks the portion's lessons done
+//   status - per course today: passed?, minutes until the next quiz (null = none left today)
 const bad = (msg: string, status = 400) => new Response(msg, { status });
 
 const SPLIT = `You split a course syllabus into study lessons. Reply with only a JSON array and nothing else:
@@ -68,6 +69,17 @@ export async function POST(req: Request) {
   const { data: p } = await db.from('profiles').select('time_zone').single();
   if (!p) return bad('Profile not found', 404);
   const now = Date.now(), day = localClock(p.time_zone, now).date;
+
+  if (b.action === 'status') {
+    const { data: rows, error } = await server.from('study_quizzes').select('course_id, created_at, passed').eq('user_id', uid).eq('day', day).order('created_at');
+    if (error) return bad('Couldn’t load your quizzes. Try again.', 500);
+    const out: Record<string, { passed: boolean; wait: number | null }> = {};
+    for (const id of new Set((rows ?? []).map((r) => r.course_id as string))) {
+      const mine = rows!.filter((r) => r.course_id === id);
+      out[id] = { passed: mine.some((r) => r.passed), wait: quizWait(Date.parse(mine.at(-1)!.created_at), mine.length, now) };
+    }
+    return Response.json({ day, courses: out });
+  }
 
   if (b.action === 'quiz') {
     const { data: course } = await db.from('courses').select('id, title, per_day').eq('id', b.course_id ?? '').maybeSingle();

@@ -56,3 +56,11 @@ export async function mealApi<T>(body: Record<string, unknown>): Promise<T> {
   if (!res.ok) throw new Error((await res.text()) || 'Couldn’t save that meal.');
   return res.json();
 }
+
+/** Study quizzes go through the server (/api/study); throws with the server's message on failure. */
+export async function studyApi<T>(body: Record<string, unknown>): Promise<T> {
+  const { data } = await supabase.auth.getSession();
+  const res = await fetch('/api/study', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + data.session?.access_token }, body: JSON.stringify(body) });
+  if (!res.ok) throw new Error((await res.text()) || 'Something went wrong. Try again.');
+  return res.json();
+}

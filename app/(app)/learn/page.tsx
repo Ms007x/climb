@@ -6,6 +6,7 @@ import { act, supabase, useRows, type Course, type Lesson, type Session, useToda
 import { addDays, hhmm, perDay, shortDate, startOfDay, startOfWeek } from '@/lib/time';
 import { FillPeak, Peaks } from '@/components/charts';
 import { Card, Empty, Loading, PageHead, btnCls, inputCls } from '@/components/ui';
+import { TodaySyllabus } from '@/components/Study';
 
 export default function Learn() {
   const [allRecent, setAllRecent] = useState(false); // Recent shows 8 until asked for the rest
@@ -38,6 +39,7 @@ export default function Learn() {
       <PageHead title="Learn" sub={streak ? `${streak}-day streak. Don’t break the chain.` : 'Study today to start a streak.'}
         right={<Link href="/library" className="press flex min-h-11 items-center rounded-full border-[1.5px] border-line px-4 text-sm font-bold">Library</Link>} />
 
+      <TodaySyllabus courses={courses} lessons={lessons} />
       <Card className="mt-4" label="Last 14 days">
         <div className="flex items-baseline justify-between"><b>Last 14 days</b><span className="text-sm text-ink2">{daily.reduce((a, b) => a + b, 0)} min</span></div>
         <div className="mt-3">
