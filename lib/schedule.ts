@@ -31,7 +31,8 @@ export function phase(s: Slots, min: number) {
 export const planEditable = (s: Slots, meal: 1 | 2, min: number) => min < range(s, meal)[0];
 
 export function lockState(a: { slots: Slots; min: number; planWritten: boolean; resolved: MealState[] }) {
-  if (a.min >= range(a.slots, 1)[0] && !a.planWritten) return { locked: true, message: "Write today's plan first" };
+  // Only while Meal 2's plan can still be written: after that the database refuses plan edits, so asking would trap him.
+  if (a.min >= range(a.slots, 1)[0] && a.min < range(a.slots, 2)[0] && !a.planWritten) return { locked: true, message: "Write today's plan first" };
   for (const n of [1, 2] as const) {
     const [from, to] = range(a.slots, n);
     if (a.min < from || a.resolved.some((r) => r.slot === n)) continue;

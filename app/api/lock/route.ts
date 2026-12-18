@@ -17,14 +17,15 @@ export async function POST(req: Request) {
     const who = await userForKey(db, key);
     if (!who) return Response.json(OPEN);
 
-    const { data: p } = await db.from('profiles').select('time_zone, meal1_from, meal1_to, meal2_from, meal2_to').eq('id', who.id).single();
-    if (!p) return Response.json(OPEN);
+    const { data: p, error: pe } = await db.from('profiles').select('time_zone, meal1_from, meal1_to, meal2_from, meal2_to').eq('id', who.id).single();
+    if (pe || !p) return Response.json(OPEN);
     const now = Date.now(), clock = localClock(p.time_zone, now);
     const midnight = new Date(now - (now % 6e4) - clock.min * 6e4).toISOString();
-    const [{ data: plans }, { data: meals }] = await Promise.all([
+    const [{ data: plans, error: e1 }, { data: meals, error: e2 }] = await Promise.all([
       db.from('day_plans').select('items').eq('user_id', who.id).eq('day', clock.date),
       db.from('meals').select('slot, status').eq('user_id', who.id).not('slot', 'is', null).gte('eaten_at', midnight),
     ]);
+    if (e1 || e2) return Response.json(OPEN); // Supabase reports errors instead of throwing: a failed read must not lock
     const planWritten = (plans ?? []).some((r) => Array.isArray(r.items) && r.items.length > 0);
     const l = lockState({ slots: p as Slots, min: clock.min, planWritten, resolved: (meals ?? []) as MealState[] });
     return Response.json({ ...l, state: l.locked ? 'locked' : 'open' }); // state: plain text the Shortcut's If can compare

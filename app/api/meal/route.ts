@@ -88,7 +88,7 @@ export async function POST(req: Request) {
       if (plan.length) { verdict = j.verdict === 'match' ? 'match' : 'differs'; differences = (Array.isArray(j.differences) ? j.differences : []).slice(0, 6).map((d: unknown) => String(d).slice(0, 140)); }
     }
     const note = { verdict, seen, differences };
-    await db.from('ai_notes').upsert({ key: noteKey, body: { ...note, photo: b.photo } });
+    await server.from('ai_notes').upsert({ user_id: user.user.id, key: noteKey, body: { ...note, photo: b.photo } }); // server-only key: the app can't plant a verdict
     return Response.json({ ...note, extra: resolved, plan });
   }
 
@@ -96,13 +96,13 @@ export async function POST(req: Request) {
     if (!inSlot) return bad(`Meal ${slot} time has passed. Add what you ate as extra.`);
     const items = cleanItems(b.items, foods);
     if (!items?.length) return bad('Add what you ate, from your foods.');
-    const { data: saved } = await db.from('ai_notes').select('body').eq('key', noteKey).maybeSingle();
+    const { data: saved } = await server.from('ai_notes').select('body').eq('user_id', user.user.id).eq('key', noteKey).maybeSingle();
     const check = (saved?.body ?? { verdict: 'unknown', photo: null }) as { verdict: string; photo: string | null };
     const m = macrosOf(items, foods);
     const status = resolved ? 'extra' : check.verdict === 'match' && samePlan(items, plan) ? 'on_plan' : 'off_plan';
     const { error } = await insert({ kind: resolved ? 'Snack' : kind, slot: resolved ? null : slot, status, items, photo: check.photo, kcal: m.kcal, protein: m.protein, carbs: m.carbs, fat: m.fat });
     if (error) return bad('Couldn’t save: ' + error.message, 500);
-    await db.from('ai_notes').delete().eq('key', noteKey);
+    await server.from('ai_notes').delete().eq('user_id', user.user.id).eq('key', noteKey);
     const goal = dayGoal(p, w?.kg == null ? null : +w.kg), over = overBy(sumMacros([...(meals ?? []), m]), goal);
     return Response.json({ status, macros: m, over, walk: over > 0 && w ? walkFor(over, +w.kg) : null });
   }

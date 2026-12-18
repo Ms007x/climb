@@ -29,3 +29,8 @@ test('after the slot it asks what he ate instead', () => assert.match(lock(at(14
 test('a missed meal answered unlocks', () => assert.equal(lock(at(14, 30), true, [{ slot: 1, status: 'missed' }]).locked, false));
 test('meal 2 locks at its own start', () => assert.deepEqual(lock(at(20, 31), true, [{ slot: 1, status: 'on_plan' }]), { locked: true, message: 'Log Meal 2 photo' }));
 test('both meals done unlocks for the night', () => assert.equal(lock(at(22), true, [{ slot: 1, status: 'off_plan' }, { slot: 2, status: 'skipped' }]).locked, false));
+test('no plan after Meal 2 opens never traps him (the plan can no longer be written)', () => {
+  assert.notEqual(lock(at(20, 45), false).message, "Write today's plan first");
+  assert.match(lock(at(20, 45), false).message, /Meal 1 was missed/); // answerable any time, unlike a frozen plan
+  assert.equal(lock(at(22), false, [{ slot: 1, status: 'missed' }, { slot: 2, status: 'missed' }]).locked, false);
+});

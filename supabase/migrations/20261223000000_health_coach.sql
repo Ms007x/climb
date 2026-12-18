@@ -74,13 +74,17 @@ language plpgsql security definer set search_path = '' as $$
 begin
   -- session_user is 'authenticator' for every API call; 'postgres' only for direct maintenance SQL.
   if coalesce(auth.role(), '') <> 'service_role' and session_user <> 'postgres'
-     and (new.slot is not null or new.status in ('on_plan', 'off_plan', 'skipped', 'missed')
-          or (tg_op = 'UPDATE' and (old.slot is not null or old.status in ('on_plan', 'off_plan', 'skipped', 'missed')))) then
+     and ((tg_op <> 'DELETE' and (new.slot is not null or new.status in ('on_plan', 'off_plan', 'skipped', 'missed')))
+          or (tg_op <> 'INSERT' and (old.slot is not null or old.status in ('on_plan', 'off_plan', 'skipped', 'missed')))) then
     raise exception 'Meal slots are logged through the photo check' using errcode = 'P0001';
   end if;
-  return new;
+  return case when tg_op = 'DELETE' then old else new end;
 end $$;
-create trigger slot_meals_server_only before insert or update on public.meals for each row execute function private.slot_meals_server_only();
+create trigger slot_meals_server_only before insert or update or delete on public.meals for each row execute function private.slot_meals_server_only();
+
+-- Photo check results are the server's alone: the app can't plant a "match" before confirming.
+create policy no_photo_notes on public.ai_notes as restrictive for all to authenticated
+  using (key not like 'photo:%') with check (key not like 'photo:%');
 
 alter table public.health_days
   add column workout_min int check (workout_min between 0 and 1440),
