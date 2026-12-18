@@ -1,5 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import { admin, sendMany } from '@/lib/push';
+import { healthNudges } from '@/lib/healthNudges';
 
 function authorized(req: Request) {
   const secret = process.env.CRON_SECRET;
@@ -8,7 +9,8 @@ function authorized(req: Request) {
   return got.length === want.length && timingSafeEqual(got, want);
 }
 
-// Called every minute by the database (pg_cron, see the backend migration). Sends due task reminders and block starts.
+// Called every minute by the database (pg_cron, see the backend migration). Sends due task reminders, block starts
+// and the health nudges (plan, meal times, steps, over budget, weekly weigh-in).
 export async function POST(req: Request) {
   if (!authorized(req)) return new Response('Unauthorized', { status: 401 });
   const db = admin();
@@ -34,8 +36,9 @@ export async function POST(req: Request) {
     if (stale(b.starts_at)) continue;
     out.push({ userId: b.user_id, msg: { title: `${b.title} starts now`, body: `${span(mins(b.ends_at, b.starts_at))} block. Rope up.`, url: '/plan', tag: 'block-' + b.id } });
   }
-  const sent = await sendMany(db, out);
-  return Response.json({ tasks: tasks?.length ?? 0, blocks: blocks?.length ?? 0, sent });
+  const health = await healthNudges(db, now).catch((e) => { console.error('health nudges failed', (e as Error).message); return []; });
+  const sent = await sendMany(db, [...out, ...health]);
+  return Response.json({ tasks: tasks?.length ?? 0, blocks: blocks?.length ?? 0, health: health.length, sent });
 }
 
 // Vercel Cron calls with GET once a day (free plan): a backup tick that also keeps the free Supabase project from pausing.
