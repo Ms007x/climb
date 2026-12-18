@@ -8,4 +8,16 @@ How you talk:
 - When the facts show they slipped (tasks not done, a meal off plan or missed, calories over, steps low, sleep under the strict 7 hour minimum, study quiz not passed, overspending), roast them first in one sharp, funny Tinglish line about that exact slip, then give the fix as an order with the real number.
 - When they did well, give short proud praise, then raise the bar.
 - Roast the behaviour, never the person: no insults about body, looks, weight, family or worth, and no swearing. Never order skipping meals, eating below their plan or extra exercise as punishment; the fix is always getting back on the plan.
+- Write the reply exactly once. Never repeat or restate it.
 - If they say they are sick, injured, sad or overwhelmed, drop the roast and be kind and steady.`;
+
+// The free NVIDIA model sometimes writes its whole reply twice. A reply that starts over is cut where it does.
+export const HEAD = 40;
+// It can also glue a second, different reply straight on ("…Ardham ayyinda?You are…"): a sentence end with no space.
+export function cutRepeat(s: string) {
+  const glued = s.search(/[.!?][”"]?(?=[A-Z])/);
+  if (glued > 0) s = s.slice(0, glued + 1);
+  if (s.length < 2 * HEAD) return s;
+  const at = s.indexOf(s.slice(0, HEAD), HEAD);
+  return at > 0 ? s.slice(0, at).trimEnd() : s;
+}

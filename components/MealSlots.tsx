@@ -8,10 +8,11 @@ import { hhmm } from '@/lib/time';
 import { ItemsEditor, macroLine } from './DayPlan';
 import { openEdit } from './Edit';
 import { Card, btnCls, btnGhost } from './ui';
+import { foodStatus, type Slots } from '@/lib/schedule';
 
 type Check = { verdict: 'match' | 'differs' | 'unknown'; seen: { name: string; grams: number }[]; differences: string[]; extra: boolean; plan: PlanItem[] };
 type Saved = { status: string; macros: { kcal: number }; over: number; walk: { steps: number; minutes: number } | null };
-const LABEL: Record<string, string> = { on_plan: 'On plan', off_plan: 'Off plan', skipped: 'Skipped', missed: 'Missed', extra: 'Extra' };
+const LABEL: Record<string, string> = { on_plan: 'On plan', off_plan: 'Off plan', skipped: 'Skipped', missed: 'Failed · not had', extra: 'Extra' };
 const hm = (t: string) => t.slice(0, 5);
 const toMin = (t: string) => +t.slice(0, 2) * 60 + +t.slice(3, 5);
 const overMsg = (r: Saved) => r.over > 0 && r.walk ? ` You're over by ${r.over} kcal. Walk ${r.walk.steps.toLocaleString('en-IN')} steps (about ${r.walk.minutes} min) to burn it.` : '';
@@ -29,7 +30,7 @@ function fromSeen(seen: Check['seen'], foods: Food[]) {
 function Slot({ n, profile, meals, plan, foods, min }: { n: 1 | 2; profile: Profile; meals: Meal[]; plan: PlanItem[]; foods: Food[]; min: number }) {
   const from = n === 1 ? profile.meal1_from : profile.meal2_from, to = n === 1 ? profile.meal1_to : profile.meal2_to;
   const logged = meals.find((m) => m.slot === n);
-  const [busy, setBusy] = useState(false), [check, setCheck] = useState<(Check & { unknown: string[] }) | null>(null), [items, setItems] = useState<PlanItem[]>([]);
+  const [busy, setBusy] = useState(false), [late, setLate] = useState(false), [check, setCheck] = useState<(Check & { unknown: string[] }) | null>(null), [items, setItems] = useState<PlanItem[]>([]);
 
   async function photo(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]; e.target.value = '';
@@ -60,14 +61,16 @@ function Slot({ n, profile, meals, plan, foods, min }: { n: 1 | 2; profile: Prof
   );
   if (min < toMin(from)) return <li className="border-b border-sky py-3 last:border-0">{head}<p className="text-sm text-ink2">Opens at {hm(from)}. Take the photo then.</p></li>;
   if (min >= toMin(to)) return (
-    <li className="border-b border-sky py-3 last:border-0" data-lamp="" data-say={`Meal ${n} closed without a photo. Tell me what you ate, or tap Nothing.`}>
+    <li className="border-b border-sky py-3 last:border-0" data-say={`Meal ${n} failed: the window closed with nothing logged.`}>
       {head}
-      <p className="mt-1 text-[15px] font-bold text-summit">Meal {n} was missed. What did you eat instead?</p>
-      <ItemsEditor items={items} foods={foods} onChange={setItems} />
-      <div className="mt-2 flex gap-2">
-        <button disabled={busy || !items.length} onClick={() => run({ action: 'instead', items }, () => `Logged as extra: ${macrosOf(items, foods).kcal} kcal`)} className={btnCls}>Save what I ate</button>
-        <button disabled={busy} onClick={() => run({ action: 'instead', items: [] }, () => `Meal ${n} marked missed`)} className={btnGhost + ' !min-h-12'}>Nothing</button>
-      </div>
+      <p className="mt-1 text-[15px] font-bold text-summit">Failed · not had. The window closed with nothing logged.</p>
+      {late ? <>
+        <ItemsEditor items={items} foods={foods} onChange={setItems} />
+        <div className="mt-2 flex gap-2">
+          <button disabled={busy || !items.length} onClick={() => run({ action: 'instead', items }, () => `Logged as extra: ${macrosOf(items, foods).kcal} kcal. Meal ${n} stays failed.`)} className={btnCls}>Save what I ate</button>
+          <button onClick={() => setLate(false)} className={btnGhost + ' !min-h-12'}>Cancel</button>
+        </div>
+      </> : <button onClick={() => setLate(true)} className={btnGhost + ' mt-2'}>Ate something else? Log it</button>}
     </li>
   );
   return (
@@ -111,7 +114,8 @@ export function MealSlots({ profile, meals, plans, foods, min }: { profile: Prof
   }
   return (
     <Card className="mt-3" label="Meals today">
-      <b>Meals today</b>
+      {(() => { const f = foodStatus(profile as Slots, min, meals);
+        return <div className="flex items-baseline justify-between"><b>Meals today</b>{f !== 'open' && <span className={`text-sm font-bold ${f === 'completed' ? '' : 'text-summit'}`}>{f === 'completed' ? 'Completed' : 'Not completed'}</span>}</div>; })()}
       <ul className="mt-1">{([1, 2] as const).map((n) => <Slot key={n} n={n} profile={profile} meals={meals} plan={plans.find((p) => p.meal === n)?.items ?? []} foods={foods} min={min} />)}</ul>
       {extras.length > 0 && (
         <div className="mt-2">

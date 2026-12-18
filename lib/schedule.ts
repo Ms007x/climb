@@ -36,7 +36,8 @@ export function lockState(a: { slots: Slots; min: number; planWritten: boolean; 
   for (const n of [1, 2] as const) {
     const [from, to] = range(a.slots, n);
     if (a.min < from || a.resolved.some((r) => r.slot === n)) continue;
-    return { locked: true, message: a.min < to ? `Log Meal ${n} photo` : `Meal ${n} was missed. Tell Climb what you ate instead` };
+    if (a.min >= to) continue; // closed with no log: it's failed (mealFailed), nothing left to ask
+    return { locked: true, message: `Log Meal ${n} photo` };
   }
   return { locked: false, message: '' };
 }
@@ -58,4 +59,28 @@ export function nightPhase(bedtime: string | null, min: number): 'day' | 'wind-d
   if (sleepLock(bedtime, min).locked) return 'sleep';
   const toBed = (+bedtime.slice(0, 2) * 60 + +bedtime.slice(3, 5) - min + 1440) % 1440;
   return toBed <= 60 ? 'wind-down' : 'day';
+}
+
+/** A meal fails when its window closes with no log (or he logged it missed). Skipped is his own call, not a fail. */
+export const mealFailed = (s: Slots, n: 1 | 2, min: number, status?: string | null) =>
+  status === 'missed' || (status == null && min >= range(s, n)[1]);
+
+/** The day's food: 'not completed' once the eating window has closed with a failed meal. */
+export function foodStatus(s: Slots, min: number, rows: { slot: number | null; status: string | null }[]) {
+  if (min < range(s, 2)[1]) return 'open' as const;
+  const failed = ([1, 2] as const).some((n) => mealFailed(s, n, min, rows.find((r) => r.slot === n)?.status));
+  return failed ? 'not completed' as const : 'completed' as const;
+}
+
+/** An open task with a due time fails once its day is over: an earlier day, or today after the sleep window starts. */
+export function taskFailed(due: number | null, now: number, midnight: number, min: number, bedtime: string | null) {
+  if (due == null) return false;
+  if (due < midnight) return true;
+  return due < midnight + 864e5 && min >= 12 * 60 && nightPhase(bedtime, min) === 'sleep';
+}
+
+/** taskFailed on the phone's own clock, for the task lists. */
+export function taskFailedNow(dueAt: string | null, bedtime: string | null, now = new Date()) {
+  const mid = new Date(now); mid.setHours(0, 0, 0, 0);
+  return taskFailed(dueAt ? +new Date(dueAt) : null, +now, +mid, now.getHours() * 60 + now.getMinutes(), bedtime);
 }

@@ -2,7 +2,7 @@
 import type { userDb } from './coach';
 import { macrosOf, type Food, type PlanItem } from './foods.ts';
 import { dayGoal, overBy, stepGoal, sumMacros, walkFor } from './goals.ts';
-import { localClock, nightPhase, phase, SLEEP_MIN, type Slots } from './schedule.ts';
+import { foodStatus, localClock, mealFailed, nightPhase, phase, SLEEP_MIN, taskFailed, type Slots } from './schedule.ts';
 
 type Db = ReturnType<typeof userDb>;
 const DAY = 864e5;
@@ -24,7 +24,7 @@ const LABEL: Record<string, string> = { on_plan: 'on plan', off_plan: 'off plan'
 
 /** What changes the brief: today's meals, the plan, the latest watch sync. Part of the brief's cache key, so it refreshes then. */
 export async function briefStamp(db: Db) {
-  const { data: p } = await db.from('profiles').select('time_zone,bedtime').single();
+  const { data: p } = await db.from('profiles').select('time_zone,bedtime,meal1_from,meal1_to,meal2_from,meal2_to').single();
   const now = Date.now(), c = localClock(p?.time_zone ?? 'UTC', now), midnight = new Date(now - (now % 6e4) - c.min * 6e4).toISOString();
   const [m, pl, hd, ld] = await Promise.all([
     db.from('meals').select('id', { count: 'exact', head: true }).gte('eaten_at', midnight),
@@ -32,7 +32,7 @@ export async function briefStamp(db: Db) {
     db.from('health_days').select('updated_at').order('updated_at', { ascending: false }).limit(1).maybeSingle(),
     db.from('lessons').select('id', { count: 'exact', head: true }).eq('done', true),
   ]);
-  return `${c.date}:${nightPhase(p?.bedtime ?? null, c.min)}:${m.count ?? 0}:${pl.count ?? 0}:${hd.data?.updated_at?.slice(11, 16) ?? '-'}:${ld.count ?? 0}`;
+  return `${c.date}:${nightPhase(p?.bedtime ?? null, c.min)}:${p ? phase(p as Slots, c.min).now : '-'}:${m.count ?? 0}:${pl.count ?? 0}:${hd.data?.updated_at?.slice(11, 16) ?? '-'}:${ld.count ?? 0}`;
 }
 
 /** Plan, meals, macros, steps and sleep for today, from the profile's own time zone. */
@@ -60,9 +60,10 @@ async function healthLines(db: Db) {
     plan(1).length || plan(2).length
       ? `Plan: ${([1, 2] as const).map((n) => `Meal ${n} = ${plan(n).map((i) => `${i.name} ${i.grams} g`).join(', ') || 'nothing planned'}`).join('; ')}.`
       : 'Plan: not written yet today.',
-    `Meals today: ${([1, 2] as const).map((n) => { const x = meals.find((r) => r.slot === n); return `Meal ${n} ${x ? LABEL[x.status ?? ''] ?? 'logged' : 'not logged yet'}`; }).join(', ')}${meals.some((r) => r.slot == null) ? `, extra food ${sumMacros(meals.filter((r) => r.slot == null)).kcal} kcal` : ''}.`,
+    `Meals today: ${([1, 2] as const).map((n) => { const x = meals.find((r) => r.slot === n); return `Meal ${n} ${mealFailed(p as Slots, n, c.min, x?.status) ? 'FAILED (not had)' : x ? LABEL[x.status ?? ''] ?? 'logged' : 'not logged yet'}`; }).join(', ')}${meals.some((r) => r.slot == null) ? `, extra food ${sumMacros(meals.filter((r) => r.slot == null)).kcal} kcal` : ''}.`,
     (() => { const left = ([1, 2] as const).filter((n) => !meals.some((r) => r.slot === n)).flatMap((n) => plan(n)), k = macrosOf(left, foods).kcal;
       return left.length ? `Planned food still to eat today: ${k} kcal; eating it would end the day at ${eaten.kcal + k} of ${goal.kcal} kcal.` : ''; })(),
+    foodStatus(p as Slots, c.min, meals) === 'not completed' ? 'Food today: NOT COMPLETED (eating window closed with a failed meal).' : '',
     `Eaten today: ${eaten.kcal} of ${goal.kcal} kcal, protein ${eaten.protein} of ${goal.protein} g, carbs ${eaten.carbs} of ${goal.carbs} g, fat ${eaten.fat} of ${goal.fat} g. ${over > 0 ? `Over by ${over} kcal${kg ? `: burning it takes ${walkFor(over, kg).steps} steps (about ${walkFor(over, kg).minutes} min of brisk walking)` : ''}.` : `${goal.kcal - eaten.kcal} kcal left.`}`,
     hd.data?.sleep_min != null ? `Last recorded sleep: ${(hd.data.sleep_min / 60).toFixed(1)} h (strict minimum 7 h${hd.data.sleep_min < SLEEP_MIN ? ', BROKEN' : ', met'}; goal ${(p.sleep_goal_min / 60).toFixed(1)} h).` : '',
     p.bedtime ? `Bedtime: ${p.bedtime.slice(0, 5)}; apps lock for 7 hours from then.` : 'Bedtime: not set (Settings).',
@@ -79,7 +80,7 @@ export async function dayFacts(db: Db, tz: number, study: string[] = []) {
   const hm = (s: string) => new Date(new Date(s).getTime() - tz * 6e4).toISOString().slice(11, 16);
   const monthStart = (() => { const d = new Date(midnight - tz * 6e4); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) + tz * 6e4; })();
   const [p, t, b, s, e, bu, m, w, kg, hd] = await Promise.all([
-    db.from('profiles').select('full_name,currency,daily_goal_min,kcal_goal,water_goal,goal_weight_kg').single(),
+    db.from('profiles').select('full_name,currency,daily_goal_min,kcal_goal,water_goal,goal_weight_kg,bedtime').single(),
     db.from('tasks').select('title,due_at').is('done_at', null).lt('due_at', iso(midnight + DAY)).order('due_at').limit(8),
     db.from('blocks').select('title,starts_at').gte('starts_at', iso(midnight)).lt('starts_at', iso(midnight + DAY)).order('starts_at').limit(6),
     db.from('study_sessions').select('minutes,started_at').gte('started_at', iso(midnight - DAY)),
@@ -98,10 +99,15 @@ export async function dayFacts(db: Db, tz: number, study: string[] = []) {
   const spent = sum(e.data!, (x) => +x.amount), budget = sum(bu.data!, (x) => +x.monthly);
   if (!t.data!.length && !b.data!.length && !s.data!.length && !e.data!.length && !m.data!.length && !kg.data!.length && !hd.data!.length && !health.some((l) => l.startsWith('Plan: Meal'))) return null;
   const cur = pr.currency;
+  // Bedtime closes the day: whatever is still open from today counts as failed.
+  const localMin = Math.floor((Date.now() - midnight) / 6e4), bedNow = localMin >= 12 * 60 && nightPhase(pr.bedtime, localMin) === 'sleep';
+  const failedToday = dueToday.filter((x) => taskFailed(new Date(x.due_at).getTime(), Date.now(), midnight, localMin, pr.bedtime));
   return [
     `Today ${today}${pr.full_name ? `, for ${pr.full_name.split(' ')[0]}` : ''}.`,
-    overdue.length ? `Overdue tasks: ${overdue.map((x) => x.title).join('; ')}.` : 'No overdue tasks.',
-    dueToday.length ? `Due today: ${dueToday.map((x) => x.title).join('; ')}.` : 'Nothing due today.',
+    overdue.length ? `FAILED tasks (their day passed, not done): ${overdue.map((x) => x.title).join('; ')}.` : 'No failed tasks from earlier days.',
+    failedToday.length ? `FAILED today (sleep window started, not done): ${failedToday.map((x) => x.title).join('; ')}.` : '',
+    dueToday.length > failedToday.length ? `Due today: ${dueToday.filter((x) => !failedToday.includes(x)).map((x) => x.title).join('; ')}.` : failedToday.length ? '' : 'Nothing due today.',
+    bedNow && study.some((l) => l.includes('not passed')) ? 'FAILED today: study quiz not passed by bedtime.' : '',
     b.data!.length ? `Schedule: ${b.data!.map((x) => `${hm(x.starts_at)} ${x.title}`).join('; ')}.` : 'No blocks scheduled.',
     `Study yesterday: ${yesterdayMin} of ${pr.daily_goal_min} min goal (${yesterdayMin >= pr.daily_goal_min ? 'goal met' : `${pr.daily_goal_min - yesterdayMin} min short`}).`,
     `Spent this month so far: ${cur}${Math.round(spent)} in total${budget ? ` of ${cur}${Math.round(budget)} budgeted (${spent > budget ? 'over budget' : 'within budget'})` : ''}.`,

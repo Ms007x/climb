@@ -1,7 +1,8 @@
 'use client';
 import Link from 'next/link';
 import { useState } from 'react';
-import { act, deleteTask, supabase, toggleTask, useRows, type Task } from '@/lib/db';
+import { act, deleteTask, supabase, toggleTask, useProfile, useRows, type Task } from '@/lib/db';
+import { taskFailedNow } from '@/lib/schedule';
 import { addDays, dueLabel, startOfDay } from '@/lib/time';
 import { Chips, Empty, Loading, PageHead, Switch, Tick } from '@/components/ui';
 import { taskSay } from '@/lib/say';
@@ -14,7 +15,8 @@ type View = (typeof VIEWS)[number];
 export default function Tasks() {
   const [view, setView] = useState<View>('Today');
   const tasks = useRows<Task>('tasks', { order: 'due_at' });
-  if (!tasks) return <Loading />;
+  const profile = useProfile();
+  if (!tasks || !profile) return <Loading />;
 
   const tomorrow = addDays(startOfDay(), 1).getTime();
   const pick: Record<View, (t: Task) => boolean> = {
@@ -43,7 +45,7 @@ export default function Tasks() {
               <button onClick={() => openEdit({ task: t })} aria-label={`Edit ${t.title}`} className="min-w-0 flex-1 py-3 text-left">
                 <span className={`block truncate ${t.done_at ? 'text-ink3 line-through' : ''}`}>{t.title}</span>
                 <span className={`text-sm ${!t.done_at && t.due_at && new Date(t.due_at) < now ? 'font-bold text-summit' : 'text-ink2'}`}>
-                  {t.done_at ? 'Done ' + dueLabel(t.done_at) : dueLabel(t.due_at)}{t.remind_at && !t.done_at ? ', reminder set' : ''}{t.repeat && !t.done_at ? ', ' + REPEAT_LABEL[t.repeat].toLowerCase() : ''}
+                  {t.done_at ? 'Done ' + dueLabel(t.done_at) : taskFailedNow(t.due_at, profile.bedtime, now) ? 'Failed' : dueLabel(t.due_at)}{t.remind_at && !t.done_at ? ', reminder set' : ''}{t.repeat && !t.done_at ? ', ' + REPEAT_LABEL[t.repeat].toLowerCase() : ''}
                 </span>
               </button>
               <button onClick={() => deleteTask(t)} aria-label={`Delete ${t.title}`}

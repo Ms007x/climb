@@ -19,7 +19,8 @@ export default function Coach() {
   const [busy, setBusy] = useState(false);
   const end = useRef<HTMLDivElement>(null);
   // Braces matter: newer browsers return a Promise from scrollIntoView, and React would call it as a cleanup.
-  useEffect(() => { end.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }); }, [msgs]);
+  // Instant while a reply streams in: a smooth scroll restarted on every word judders on iPhone.
+  useEffect(() => { end.current?.scrollIntoView({ behavior: busy ? 'auto' : 'smooth', block: 'end' }); }, [msgs]); // eslint-disable-line react-hooks/exhaustive-deps -- scroll on new text only
   // Save only finished turns, so a reply cut off by leaving mid-answer isn't kept half-written.
   useEffect(() => { if (!busy) try { msgs.length ? localStorage.setItem(KEY, JSON.stringify(msgs.slice(-40))) : localStorage.removeItem(KEY); } catch {} }, [msgs, busy]);
 
@@ -94,7 +95,7 @@ export default function Coach() {
       <div ref={end} />
 
       <form onSubmit={(e) => { e.preventDefault(); ask(text); }}
-        className="sticky bottom-[calc(84px+env(safe-area-inset-bottom))] mt-5 flex gap-2 rounded-full bg-snow/95 py-2 backdrop-blur md:bottom-4">
+        className="sticky bottom-[calc(84px+env(safe-area-inset-bottom))] z-20 -mx-5 mt-5 flex gap-2 bg-snow px-5 py-2 shadow-[0_40px_0_0_var(--color-snow)] md:bottom-4 md:mx-0 md:px-0 md:shadow-none">
         <label htmlFor="coach-q" className="sr-only">Ask the coach</label>
         <input id="coach-q" value={text} onChange={(e) => setText(e.target.value)} maxLength={4000} autoComplete="off"
           placeholder="Ask your trainer anything" className="h-12 min-w-0 flex-1 rounded-full border-[1.5px] border-line bg-card px-4" />

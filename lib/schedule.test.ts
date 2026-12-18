@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { localClock, lockState, nightPhase, phase, planEditable, sleepLock, slotAt } from './schedule.ts';
+import { foodStatus, localClock, lockState, mealFailed, nightPhase, phase, planEditable, sleepLock, slotAt, taskFailed } from './schedule.ts';
 
 const slots = { meal1_from: '13:00', meal1_to: '14:00', meal2_from: '20:30:00', meal2_to: '21:00' };
 const at = (h: number, m = 0) => h * 60 + m;
@@ -25,13 +25,13 @@ const lock = (min: number, planWritten: boolean, resolved: { slot: 1 | 2; status
 test('morning is unlocked even without a plan', () => assert.equal(lock(at(12, 59), false).locked, false));
 test('no plan by 1 PM locks', () => assert.deepEqual(lock(at(13), false), { locked: true, message: "Write today's plan first" }));
 test('meal slot open and not logged locks', () => assert.deepEqual(lock(at(13, 5), true), { locked: true, message: 'Log Meal 1 photo' }));
-test('after the slot it asks what he ate instead', () => assert.match(lock(at(14, 30), true).message, /Meal 1 was missed/));
+test('a closed meal with no log is failed, not locked', () => assert.equal(lock(at(14, 30), true).locked, false));
 test('a missed meal answered unlocks', () => assert.equal(lock(at(14, 30), true, [{ slot: 1, status: 'missed' }]).locked, false));
 test('meal 2 locks at its own start', () => assert.deepEqual(lock(at(20, 31), true, [{ slot: 1, status: 'on_plan' }]), { locked: true, message: 'Log Meal 2 photo' }));
 test('both meals done unlocks for the night', () => assert.equal(lock(at(22), true, [{ slot: 1, status: 'off_plan' }, { slot: 2, status: 'skipped' }]).locked, false));
 test('no plan after Meal 2 opens never traps him (the plan can no longer be written)', () => {
   assert.notEqual(lock(at(20, 45), false).message, "Write today's plan first");
-  assert.match(lock(at(20, 45), false).message, /Meal 1 was missed/); // answerable any time, unlike a frozen plan
+  assert.match(lock(at(20, 45), false).message, /Log Meal 2 photo/); // Meal 1 closed unlogged = failed, so Meal 2 is what's asked
   assert.equal(lock(at(22), false, [{ slot: 1, status: 'missed' }, { slot: 2, status: 'missed' }]).locked, false);
 });
 
@@ -57,4 +57,27 @@ test('night phase: wind-down an hour before bedtime, sleep for 7 h, 10 pm defaul
   assert.equal(nightPhase(null, at(22, 30)), 'sleep');
   assert.equal(nightPhase(null, at(4)), 'sleep');
   assert.equal(nightPhase(null, at(5)), 'day');
+});
+
+test('meal failed: window closed with no log, or logged missed', () => {
+  assert.equal(mealFailed(slots, 1, at(13, 59)), false);
+  assert.equal(mealFailed(slots, 1, at(14)), true);
+  assert.equal(mealFailed(slots, 1, at(14), 'missed'), true);
+  assert.equal(mealFailed(slots, 1, at(15), 'on_plan'), false);
+  assert.equal(mealFailed(slots, 1, at(15), 'skipped'), false);
+});
+test('food day: not completed once the window closes with a failed meal', () => {
+  assert.equal(foodStatus(slots, at(20), [{ slot: 1, status: 'on_plan' }]), 'open');
+  assert.equal(foodStatus(slots, at(21), [{ slot: 1, status: 'on_plan' }]), 'not completed');
+  assert.equal(foodStatus(slots, at(21), []), 'not completed');
+  assert.equal(foodStatus(slots, at(21), [{ slot: 1, status: 'on_plan' }, { slot: 2, status: 'off_plan' }]), 'completed');
+});
+test('task failed: due an earlier day, or due today once the sleep window starts', () => {
+  const day = Date.UTC(2026, 11, 19), h = 36e5; // local midnight, as an instant
+  assert.equal(taskFailed(day - h, day + 10 * h, day, at(10), '23:00'), true);
+  assert.equal(taskFailed(day + 9 * h, day + 22 * h, day, at(22), '23:00'), false);
+  assert.equal(taskFailed(day + 9 * h, day + 23 * h, day, at(23), '23:00'), true);
+  assert.equal(taskFailed(day + 9 * h, day + 22.5 * h, day, at(22, 30), null), true); // 10 pm default
+  assert.equal(taskFailed(day + 20 * h, day + 1 * h, day, at(1), '23:00'), false); // after midnight: today's work is still ahead
+  assert.equal(taskFailed(null, day + 23 * h, day, at(23), '23:00'), false); // someday tasks never fail
 });

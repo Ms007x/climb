@@ -3,7 +3,7 @@ import { summary, userDb } from '@/lib/coach';
 import { dayFacts } from '@/lib/ai-facts';
 import { admin } from '@/lib/push';
 import { studyLines } from '@/lib/studyToday';
-import { TRAINER } from '@/lib/trainer';
+import { cutRepeat, HEAD, TRAINER } from '@/lib/trainer';
 import { PROVIDERS, rest, resting, type Attempt } from '@/lib/ai';
 
 // The money coach: answers questions about saving and investing, grounded in the signed-in user's own numbers.
@@ -127,7 +127,9 @@ function freeStream(system: string, messages: Msg[], log: (a: Attempt[], answere
     async start(ctrl) {
       const say = (t: string) => ctrl.enqueue(enc.encode(t));
       const attempts: Attempt[] = [];
-      let out = '', answeredBy: string | null = null, lastStatus = 0;
+      let out = '', shown = 0, answeredBy: string | null = null, lastStatus = 0;
+      // Sends what's safe to show. Holds back the last HEAD chars until `all`, so a reply that starts over is cut before it shows.
+      const flush = (all: boolean) => { const upto = all ? out.length : out.length - HEAD; if (upto > shown) { say(out.slice(shown, upto)); shown = upto; } };
       for (const p of PROVIDERS) {
         if ((resting.get(p.name) ?? 0) > Date.now()) { attempts.push({ provider: p.name, model: p.model, ok: false, reason: 'resting after a limit', chars: 0, ms: 0 }); continue; }
         const t0 = Date.now(), handoff = out.length > 0, before = out.length;
@@ -147,7 +149,7 @@ function freeStream(system: string, messages: Msg[], log: (a: Attempt[], answere
             continue;
           }
           const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
-          let buf = '', finished = false;
+          let buf = '', finished = false, repeated = false;
           for (;;) {
             const { done, value } = await reader.read();
             if (done) break;
@@ -159,10 +161,15 @@ function freeStream(system: string, messages: Msg[], log: (a: Attempt[], answere
               try {
                 const j = JSON.parse(l.slice(6)), c = j.choices?.[0];
                 if (j.usage?.total_tokens) a.tokens = j.usage.total_tokens; // the last chunk reports the request's tokens
-                if (c?.delta?.content) { out += c.delta.content; say(c.delta.content); }
+                if (c?.delta?.content) {
+                  out += c.delta.content;
+                  const cut = cutRepeat(out);
+                  if (cut !== out) { out = cut; repeated = true; } else flush(false);
+                }
                 if (c?.finish_reason) finished = true;
               } catch { /* keep-alive or partial line */ }
             }
+            if (repeated) { finished = true; reader.cancel().catch(() => {}); break; }
           }
           a.chars = out.length - before;
           if (finished) { a.ok = true; answeredBy = p.name; break; }
@@ -170,7 +177,7 @@ function freeStream(system: string, messages: Msg[], log: (a: Attempt[], answere
         } catch (err) {
           if (ac.signal.aborted) { a.reason = 'reader left'; break; }
           a.chars = out.length - before; a.reason = 'connection dropped';
-        } finally { a.ms = Date.now() - t0; }
+        } finally { a.ms = Date.now() - t0; if (!ac.signal.aborted) flush(true); }
       }
       if (!answeredBy && !ac.signal.aborted) {
         console.error('coach: every provider failed', attempts);

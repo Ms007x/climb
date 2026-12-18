@@ -1,3 +1,5 @@
+import { cutRepeat } from './trainer.ts';
+
 // Free AI providers, tried in order. Shared by the coach (streaming) and the small AI features (one short reply).
 export type Provider = { name: string; key?: string; url: string; model: string; models?: string[]; lean?: Record<string, unknown> };
 
@@ -48,7 +50,7 @@ export async function ask(system: string, user: string, max: number, feature: st
       a.status = res.status;
       if (!res.ok) { a.reason = (await res.text().catch(() => '')).slice(0, 200); rest(p, res); continue; }
       const j = await res.json();
-      const text = String(j?.choices?.[0]?.message?.content ?? '').trim();
+      const text = cutRepeat(String(j?.choices?.[0]?.message?.content ?? '').trim());
       a.chars = text.length; a.tokens = j?.usage?.total_tokens;
       if (!text) { a.reason = 'empty reply'; continue; }
       a.ok = true;

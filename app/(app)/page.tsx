@@ -8,7 +8,7 @@ import { Bar, Card, Empty, Loading, Tick } from '@/components/ui';
 import { openEdit } from '@/components/Edit';
 import { blockSay, taskSay } from '@/lib/say';
 import { useAiNote } from '@/lib/askAi';
-import { localClock, phase, type Slots } from '@/lib/schedule';
+import { foodStatus, localClock, phase, taskFailedNow, type Slots } from '@/lib/schedule';
 
 export default function Today() {
   const day = useToday(); // re-read "today" when the date changes
@@ -42,7 +42,6 @@ export default function Today() {
   const doneToday = tasks.filter((t) => isToday(t.done_at));
   const nextBlock = blocks.find((b) => new Date(b.ends_at) > now && isToday(b.starts_at));
 
-  const eaten = new Set<string>(meals.map((m) => m.kind));
   const glasses = water.reduce((a, w) => a + w.glasses, 0);
   const kcal = meals.reduce((a, m) => a + (m.kcal ?? 0), 0);
   const monthSaved = deposits.filter((d) => d.created_at >= month).reduce((a, d) => a + d.amount, 0);
@@ -112,7 +111,7 @@ export default function Today() {
               <li key={t.id} data-say={taskSay(t, now)} data-lamp={i === 0 && lampOn === 'task' ? '' : undefined} className="flex items-center gap-1 border-b border-sky last:border-0">
                 <Tick done={!!t.done_at} onClick={() => toggle(t)} label={`Mark done: ${t.title}`} />
                 <button onClick={() => openEdit({ task: t })} aria-label={`Edit ${t.title}`} className="min-h-11 min-w-0 flex-1 truncate text-left">{t.title}</button>
-                <span className={`text-sm ${t.due_at && new Date(t.due_at) < now ? 'font-bold text-summit' : 'text-ink2'}`}>{dueLabel(t.due_at)}</span>
+                <span className={`text-sm ${t.due_at && new Date(t.due_at) < now ? 'font-bold text-summit' : 'text-ink2'}`}>{taskFailedNow(t.due_at, profile.bedtime, now) ? 'Failed' : dueLabel(t.due_at)}</span>
               </li>
             ))}
           </ul>
@@ -122,7 +121,8 @@ export default function Today() {
       <div className="grid grid-cols-2 gap-3">
         <Link href="/fuel" className="press rounded-3xl bg-card p-4">
           <b>Fuel</b>
-          <div className="mt-1 text-sm text-ink2">{['Breakfast', 'Lunch', 'Dinner'].filter((k) => eaten.has(k)).length} of 3 meals</div>
+          {(() => { const f = foodStatus(profile as Slots, localClock(profile.time_zone).min, meals);
+            return <div className={`mt-1 text-sm ${f === 'not completed' ? 'font-bold text-summit' : 'text-ink2'}`}>{f === 'not completed' ? 'Not completed' : f === 'completed' ? 'Both meals done' : `${meals.filter((m) => m.slot != null).length} of 2 meals`}</div>; })()}
           <div className="mt-3 grid gap-1" role="img" aria-label={`${glasses} of ${profile.water_goal} glasses of water`} style={{ gridTemplateColumns: `repeat(${profile.water_goal}, minmax(0,1fr))` }}>
             {Array.from({ length: profile.water_goal }, (_, i) => <span key={i} className="h-5 rounded-[4px]" style={{ background: i < glasses ? 'var(--color-water)' : 'var(--color-sky)' }} />)}
           </div>
