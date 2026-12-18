@@ -17,3 +17,9 @@ export function macrosOf(items: PlanItem[], foods: Food[]): Macros {
   }
   return { kcal: Math.round(t.kcal), protein: Math.round(t.protein), carbs: Math.round(t.carbs), fat: Math.round(t.fat) };
 }
+
+/** On plan = the same foods as planned, each within ±10% of the planned grams. No plan is never "on plan". */
+export function samePlan(items: PlanItem[], plan: PlanItem[]) {
+  if (!plan.length || items.length !== plan.length) return false;
+  return plan.every((p) => { const it = items.find((i) => i.food_id === p.food_id); return !!it && Math.abs(it.grams - p.grams) <= p.grams * 0.1; });
+}

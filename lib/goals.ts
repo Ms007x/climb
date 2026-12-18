@@ -36,3 +36,13 @@ export function walkFor(kcal: number, kg: number) {
   const steps = Math.round(((kcal / (0.5 * kg)) * 1300) / 100) * 100;
   return { steps, minutes: Math.round(steps / 100) };
 }
+
+type GoalRow = { kcal_goal: number; protein_goal: number; carbs_goal: number | null; fat_goal: number | null; goal_weight_kg: number | null };
+/** Today's targets; carbs and fat fall back to the 25%-fat split until he saves them. */
+export function dayGoal(p: GoalRow, kg: number | null): Macros {
+  const auto = macroGoals(p.kcal_goal, p.goal_weight_kg, kg);
+  return { kcal: p.kcal_goal, protein: p.protein_goal, carbs: p.carbs_goal ?? auto.carbs, fat: p.fat_goal ?? auto.fat };
+}
+
+type MacroRow = { kcal: number | null; protein: number | null; carbs: number | null; fat: number | null };
+export const sumMacros = (rows: MacroRow[]): Macros => rows.reduce<Macros>((t, r) => ({ kcal: t.kcal + (r.kcal ?? 0), protein: t.protein + (r.protein ?? 0), carbs: t.carbs + (r.carbs ?? 0), fat: t.fat + (r.fat ?? 0) }), { kcal: 0, protein: 0, carbs: 0, fat: 0 });

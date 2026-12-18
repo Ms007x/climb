@@ -22,3 +22,8 @@ test('step goal avg+1000 within 6000..10000', () => {
 test('overBy picks the worst overage in kcal', () => assert.equal(overBy({ kcal: 1900, protein: 0, carbs: 200, fat: 80 }, { kcal: 2000, protein: 0, carbs: 260, fat: 56 }), 216));
 test('overBy is 0 when within all goals', () => assert.equal(overBy({ kcal: 1000, protein: 50, carbs: 100, fat: 20 }, { kcal: 2000, protein: 100, carbs: 260, fat: 56 }), 0));
 test('walkFor: 0.5 kcal/kg/km, 1300 steps/km, 100 steps/min', () => assert.deepEqual(walkFor(200, 80), { steps: 6500, minutes: 65 }));
+
+import { dayGoal, sumMacros } from './goals.ts';
+test('dayGoal uses saved macro goals', () => assert.deepEqual(dayGoal({ kcal_goal: 2000, protein_goal: 120, carbs_goal: 200, fat_goal: 60, goal_weight_kg: 72 }, 80), { kcal: 2000, protein: 120, carbs: 200, fat: 60 }));
+test('dayGoal fills carbs and fat when never saved', () => assert.deepEqual(dayGoal({ kcal_goal: 2000, protein_goal: 90, carbs_goal: null, fat_goal: null, goal_weight_kg: 72 }, 80), { kcal: 2000, protein: 90, carbs: 260, fat: 56 }));
+test('sumMacros adds meals, treating blanks as 0', () => assert.deepEqual(sumMacros([{ kcal: 500, protein: 20, carbs: 60, fat: 10 }, { kcal: 300, protein: null, carbs: null, fat: null }]), { kcal: 800, protein: 20, carbs: 60, fat: 10 }));

@@ -208,11 +208,10 @@ await step('savings: deposits, undo, remove', async () => {
   await btn(/Remove ₹500 deposit/).first().click(); await see('₹20 of ₹800');
 });
 
-await step('fuel: meals, junk toggle, undo, water', async () => {
+await step('fuel: plan, meal slots, extras, water', async () => {
   await go('/fuel');
-  await btn('Ate healthy').first().click(); await see('Breakfast logged');
-  await page.getByRole('group', { name: 'Breakfast: healthy or junk' }).getByRole('button', { name: 'Junk' }).click();
-  await btn('Undo Breakfast').click(); await see('Not yet');
+  await see('Today’s plan'); await see('Meal 1', { exact: true }); await see('Meal 2', { exact: true });
+  await see(/pizza · 800 kcal/); // a quick-added meal counts as extra
   await see('2 of 8');
   await btn('Add a glass').click(); await see('3 of 8');
   await btn('Remove one').click(); await see('2 of 8');
@@ -287,11 +286,10 @@ await step('edit everything: session, meal, deposit, camps', async () => {
   await go('/learn'); await btn(/^Edit Deadlocks/).click();
   await page.getByRole('dialog').getByLabel('Minutes').fill('50');
   await btn('Save session').click(); await see('Session saved'); await see('50 m', { exact: true });
-  await go('/fuel'); await btn('Ate healthy').first().click(); await see(/logged/);
-  await btn(/^Edit (Breakfast|Lunch|Dinner)$/).first().click();
+  await go('/fuel'); await btn(/^Edit extra/).first().click();
   await page.getByRole('dialog').getByLabel('Calories').fill('650');
   await page.getByRole('dialog').getByLabel('What you ate').fill('dal rice');
-  await btn('Save meal').click(); await see('Meal saved'); await see(/dal rice, 650 kcal/);
+  await btn('Save meal').click(); await see('Meal saved'); await see(/dal rice · 650 kcal/);
   await go('/savings'); await btn('Other amount', { exact: true }).click();
   await page.getByRole('dialog').getByLabel(/^Amount/).fill('1234.5');
   await btn('Put away', { exact: true }).click(); await see(/Put away ₹1,234\.5/);

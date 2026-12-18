@@ -59,3 +59,30 @@ export async function ask(system: string, user: string, max: number, feature: st
   }
   return { text: null, by: null, attempts };
 }
+
+/** One photo question to Gemini (the provider here that reads images on its free tier). Same logging as ask(). */
+export async function askVision(system: string, text: string, image: string, max: number, feature: string) {
+  const p = PROVIDERS.find((x) => x.name === 'Gemini');
+  if (!p) return { text: null, attempts: [] as Attempt[] };
+  const t0 = Date.now(), a: Attempt = { provider: p.name, model: p.model, ok: false, chars: 0, ms: 0, feature };
+  try {
+    const res = await fetch(p.url + '/chat/completions', {
+      method: 'POST', signal: AbortSignal.timeout(30_000),
+      headers: { Authorization: 'Bearer ' + p.key, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: p.model, ...p.lean, max_tokens: max, temperature: 0.2, messages: [
+        { role: 'system', content: system },
+        { role: 'user', content: [{ type: 'text', text }, { type: 'image_url', image_url: { url: image } }] },
+      ] }),
+    });
+    a.status = res.status;
+    if (!res.ok) { a.reason = (await res.text().catch(() => '')).slice(0, 200); return { text: null, attempts: [a] }; }
+    const j = await res.json();
+    const out = String(j?.choices?.[0]?.message?.content ?? '').trim();
+    a.chars = out.length; a.tokens = j?.usage?.total_tokens; a.ok = !!out;
+    if (!out) a.reason = 'empty reply';
+    return { text: out || null, attempts: [a] };
+  } catch (err) {
+    a.reason = (err as Error).name === 'TimeoutError' ? 'timed out' : 'connection dropped';
+    return { text: null, attempts: [a] };
+  } finally { a.ms = Date.now() - t0; }
+}

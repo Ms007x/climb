@@ -9,3 +9,12 @@ test('macros scale by grams', () => assert.deepEqual(macrosOf([{ food_id: 'r', n
 test('pieces convert with piece_g', () => assert.equal(gramsFor(roti, 3, 'pc'), 120));
 test('grams stay grams', () => assert.equal(gramsFor(rice, 150, 'g'), 150));
 test('unknown food counts as zero', () => assert.equal(macrosOf([{ food_id: 'x', name: '?', grams: 100 }], [rice]).kcal, 0));
+
+import { samePlan } from './foods.ts';
+const plan = [{ food_id: 'r', name: 'Rice', grams: 150 }, { food_id: 't', name: 'Roti', grams: 120 }];
+test('same items, same grams is the plan', () => assert.equal(samePlan([...plan].reverse(), plan), true));
+test('within 10% grams still counts', () => assert.equal(samePlan([{ ...plan[0], grams: 162 }, plan[1]], plan), true));
+test('15% more is off plan', () => assert.equal(samePlan([{ ...plan[0], grams: 173 }, plan[1]], plan), false));
+test('an extra item is off plan', () => assert.equal(samePlan([...plan, { food_id: 'x', name: 'Sweet', grams: 50 }], plan), false));
+test('a missing item is off plan', () => assert.equal(samePlan([plan[0]], plan), false));
+test('no plan means off plan', () => assert.equal(samePlan(plan, []), false));

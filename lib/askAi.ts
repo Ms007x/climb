@@ -47,3 +47,11 @@ export function useAiNote(kind: 'brief' | 'review') {
   }, [kind]);
   return text;
 }
+
+/** Slot meals go through the server's photo check (/api/meal); throws with the server's message on failure. */
+export async function mealApi<T>(body: Record<string, unknown>): Promise<T> {
+  const { data } = await supabase.auth.getSession();
+  const res = await fetch('/api/meal', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + data.session?.access_token }, body: JSON.stringify(body) });
+  if (!res.ok) throw new Error((await res.text()) || 'Couldn’t save that meal.');
+  return res.json();
+}
