@@ -35,7 +35,7 @@ Success: every meal of the day is planned in the morning and logged with a photo
    - Fat = 25% of calories ÷ 9. Carbs = the remaining calories ÷ 4.
    - Steps = 7-day average + 1,000, between 6,000 and 10,000.
    - Sleep = 7.5 h.
-   - These overwrite the existing `kcal_goal` / `protein_goal` (plus new `carbs_goal` / `fat_goal`) unless he switches "Set goals myself" on in Settings.
+   - **Calories are his to set (decided at approval):** Settings shows the computed number as a suggestion ("Suggested: 1,850 kcal, because…") with a "Use this" button; his own `kcal_goal` is what counts. Protein, carbs and fat follow automatically from his calorie goal and goal weight (new `carbs_goal` / `fat_goal` columns), unless "Set goals myself" is on, which lets him type those too.
 8. **"Next up" coaching on Today**: the AI brief uses last night's sleep, steps vs goal, workouts, today's plan, meals on/off plan, calories left, weight trend, and where he is in the day (fasting / slot open / window left) and gives 1–2 concrete next actions. Refreshes when that state changes (new meal, plan written, new watch sync), not on every visit.
 9. **Nudges** (push notifications, existing system), at most once each per day, in his time zone:
    - **10:00 AM** plan not written → "Write today's plan".
