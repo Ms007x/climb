@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { localClock, lockState, phase, planEditable, slotAt } from './schedule.ts';
+import { localClock, lockState, phase, planEditable, sleepLock, slotAt } from './schedule.ts';
 
 const slots = { meal1_from: '13:00', meal1_to: '14:00', meal2_from: '20:30:00', meal2_to: '21:00' };
 const at = (h: number, m = 0) => h * 60 + m;
@@ -33,4 +33,16 @@ test('no plan after Meal 2 opens never traps him (the plan can no longer be writ
   assert.notEqual(lock(at(20, 45), false).message, "Write today's plan first");
   assert.match(lock(at(20, 45), false).message, /Meal 1 was missed/); // answerable any time, unlike a frozen plan
   assert.equal(lock(at(22), false, [{ slot: 1, status: 'missed' }, { slot: 2, status: 'missed' }]).locked, false);
+});
+
+test('bedtime lock: 7 hours from bedtime, across midnight, off when unset', () => {
+  assert.equal(sleepLock(null, at(23, 30)).locked, false);
+  assert.equal(sleepLock('23:00', at(22, 59)).locked, false);
+  assert.equal(sleepLock('23:00:00', at(23, 0)).locked, true);
+  assert.equal(sleepLock('23:00', at(2)).locked, true);
+  assert.equal(sleepLock('23:00', at(5, 59)).locked, true);
+  assert.equal(sleepLock('23:00', at(6)).locked, false);
+  assert.match(sleepLock('23:00', at(1)).message, /06:00/);
+  assert.equal(sleepLock('01:00', at(7, 59)).locked, true);
+  assert.equal(sleepLock('01:00', at(0, 30)).locked, false);
 });

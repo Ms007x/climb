@@ -2,7 +2,7 @@
 import type { userDb } from './coach';
 import { macrosOf, type Food, type PlanItem } from './foods.ts';
 import { dayGoal, overBy, stepGoal, sumMacros, walkFor } from './goals.ts';
-import { localClock, phase, type Slots } from './schedule.ts';
+import { localClock, phase, SLEEP_MIN, type Slots } from './schedule.ts';
 
 type Db = ReturnType<typeof userDb>;
 const DAY = 864e5;
@@ -19,7 +19,7 @@ export function localDays(tz: number, now = Date.now()) {
 
 const sum = <T>(rows: T[], f: (r: T) => number) => rows.reduce((a, r) => a + f(r), 0);
 
-const HEALTH_PROFILE = 'time_zone,meal1_from,meal1_to,meal2_from,meal2_to,kcal_goal,protein_goal,carbs_goal,fat_goal,goal_weight_kg,step_goal,sleep_goal_min';
+const HEALTH_PROFILE = 'time_zone,meal1_from,meal1_to,meal2_from,meal2_to,kcal_goal,protein_goal,carbs_goal,fat_goal,goal_weight_kg,step_goal,sleep_goal_min,bedtime';
 const LABEL: Record<string, string> = { on_plan: 'on plan', off_plan: 'off plan', skipped: 'skipped', missed: 'missed', extra: 'extra' };
 
 /** What changes the brief: today's meals, the plan, the latest watch sync. Part of the brief's cache key, so it refreshes then. */
@@ -62,7 +62,8 @@ async function healthLines(db: Db) {
     (() => { const left = ([1, 2] as const).filter((n) => !meals.some((r) => r.slot === n)).flatMap((n) => plan(n)), k = macrosOf(left, foods).kcal;
       return left.length ? `Planned food still to eat today: ${k} kcal; eating it would end the day at ${eaten.kcal + k} of ${goal.kcal} kcal.` : ''; })(),
     `Eaten today: ${eaten.kcal} of ${goal.kcal} kcal, protein ${eaten.protein} of ${goal.protein} g, carbs ${eaten.carbs} of ${goal.carbs} g, fat ${eaten.fat} of ${goal.fat} g. ${over > 0 ? `Over by ${over} kcal${kg ? `: burning it takes ${walkFor(over, kg).steps} steps (about ${walkFor(over, kg).minutes} min of brisk walking)` : ''}.` : `${goal.kcal - eaten.kcal} kcal left.`}`,
-    hd.data?.sleep_min != null ? `Last recorded sleep: ${(hd.data.sleep_min / 60).toFixed(1)} h of a ${(p.sleep_goal_min / 60).toFixed(1)} h goal.` : '',
+    hd.data?.sleep_min != null ? `Last recorded sleep: ${(hd.data.sleep_min / 60).toFixed(1)} h (strict minimum 7 h${hd.data.sleep_min < SLEEP_MIN ? ', BROKEN' : ', met'}; goal ${(p.sleep_goal_min / 60).toFixed(1)} h).` : '',
+    p.bedtime ? `Bedtime: ${p.bedtime.slice(0, 5)}; apps lock for 7 hours from then.` : 'Bedtime: not set (Settings).',
     today?.steps != null ? `Steps today so far (last watch sync): ${today.steps} of ${stepsGoal} goal (${today.steps >= stepsGoal ? 'goal met' : `${stepsGoal - today.steps} short`}).` : `Steps goal: ${stepsGoal}; no watch sync yet today.`,
     today?.workout_min ? `Workout today: ${today.workout_min} min.` : '',
   ].filter(Boolean);

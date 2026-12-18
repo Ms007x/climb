@@ -13,6 +13,7 @@ export type Profile = {
   sex: 'male' | 'female' | null; meal1_from: string; meal1_to: string; meal2_from: string; meal2_to: string;
   manual_goals: boolean; carbs_goal: number | null; fat_goal: number | null; step_goal: number | null; sleep_goal_min: number;
   study_from: string | null;
+  bedtime: string | null;
 };
 export type Task = { id: string; title: string; area: string; due_at: string | null; remind_at: string | null; done_at: string | null; created_at: string; repeat: Repeat | null };
 export type Repeat = 'daily' | 'weekdays' | 'weekly' | 'monthly';

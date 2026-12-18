@@ -40,3 +40,14 @@ export function lockState(a: { slots: Slots; min: number; planWritten: boolean; 
   }
   return { locked: false, message: '' };
 }
+
+export const SLEEP_MIN = 7 * 60;
+
+/** Apps lock for 7 hours from bedtime ('HH:MM', local), which may run past midnight. null bedtime = off. */
+export function sleepLock(bedtime: string | null, min: number) {
+  if (!bedtime) return { locked: false, message: '' };
+  const bed = +bedtime.slice(0, 2) * 60 + +bedtime.slice(3, 5), end = (bed + SLEEP_MIN) % 1440;
+  if ((min - bed + 1440) % 1440 >= SLEEP_MIN) return { locked: false, message: '' };
+  const hhmm = `${String(Math.floor(end / 60)).padStart(2, '0')}:${String(end % 60).padStart(2, '0')}`;
+  return { locked: true, message: `Bedtime ra. Phone down, padukko: 7 hours sleep. Apps open at ${hhmm}.` };
+}

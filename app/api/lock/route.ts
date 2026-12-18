@@ -1,11 +1,11 @@
 import { admin } from '@/lib/push';
 import { hashKey, keyFrom, limited, userForKey } from '@/lib/syncKey';
-import { localClock, lockState, type MealState, type Slots } from '@/lib/schedule';
+import { localClock, lockState, sleepLock, type MealState, type Slots } from '@/lib/schedule';
 import { studyLock } from '@/lib/study';
 import { studyFromMin, studyToday } from '@/lib/studyToday';
 
 // The iPhone "Climb Lock" shortcut asks this whenever a locked app opens. Locked means: write today's plan,
-// or log the open (or missed) meal first, or (from the study lock time) pass today's study quiz. It always answers 200 and fails open: any problem means unlocked,
+// or log the open (or missed) meal first, or (for 7 hours from bedtime) go to sleep, or (from the study lock time) pass today's study quiz. It always answers 200 and fails open: any problem means unlocked,
 // so a bug here can never trap him out of his phone.
 const OPEN = { locked: false, message: '', state: 'open' };
 
@@ -19,9 +19,11 @@ export async function POST(req: Request) {
     const who = await userForKey(db, key);
     if (!who) return Response.json(OPEN);
 
-    const { data: p, error: pe } = await db.from('profiles').select('time_zone, meal1_from, meal1_to, meal2_from, meal2_to, study_from').eq('id', who.id).single();
+    const { data: p, error: pe } = await db.from('profiles').select('time_zone, meal1_from, meal1_to, meal2_from, meal2_to, study_from, bedtime').eq('id', who.id).single();
     if (pe || !p) return Response.json(OPEN);
     const now = Date.now(), clock = localClock(p.time_zone, now);
+    const sleep = sleepLock(p.bedtime, clock.min);
+    if (sleep.locked) return Response.json({ ...sleep, state: 'locked' });
     const midnight = new Date(now - (now % 6e4) - clock.min * 6e4).toISOString();
     const [{ data: plans, error: e1 }, { data: meals, error: e2 }] = await Promise.all([
       db.from('day_plans').select('items').eq('user_id', who.id).eq('day', clock.date),
