@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { admin } from '@/lib/push';
 
 // Watch data in: the iPhone Shortcut reads Apple Health (filled by the Fastrack app) and posts here.
-// Auth is the sync key from Settings; only its SHA-256 is stored. Body (all optional except date):
+// Auth is the sync key from Settings (Bearer header, or "key" in the body); only its SHA-256 is stored. Body (all optional except date):
 //   { "date": "2026-12-17", "steps": 8234, "sleep_hours": 7.2, "resting_hr": 62, "active_kcal": 410, "weight_kg": 80.4 }
 // Sending the same day again updates it, so the Shortcut can run as often as it likes.
 
@@ -20,7 +20,10 @@ function num(v: unknown, min: number, max: number) {
 }
 
 export async function POST(req: Request) {
-  const key = req.headers.get('authorization')?.replace(/^Bearer /, '').trim() ?? '';
+  let b: Record<string, unknown>;
+  try { b = JSON.parse((await req.text()).slice(0, 2000)) ?? {}; } catch { return new Response('Body must be JSON', { status: 400 }); }
+  // Header is the normal way; a "key" field in the body is the fallback, since iPhone Shortcuts headers are easy to get wrong.
+  const key = (req.headers.get('authorization')?.replace(/^Bearer /, '') || (typeof b.key === 'string' ? b.key : '')).trim();
   if (key.length < 32) return new Response('Missing sync key', { status: 401 });
   const hash = createHash('sha256').update(key).digest('hex');
   if (limited(hash)) return new Response('Too many syncs, wait a minute', { status: 429 });
@@ -29,8 +32,6 @@ export async function POST(req: Request) {
   const { data: who } = await db.from('profiles').select('id').eq('health_key_hash', hash).maybeSingle();
   if (!who) return new Response('Unknown sync key. Make a new one in Climb → Settings.', { status: 401 });
 
-  let b: Record<string, unknown>;
-  try { b = JSON.parse((await req.text()).slice(0, 2000)); } catch { return new Response('Body must be JSON', { status: 400 }); }
   const day = typeof b.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.date.trim()) ? b.date.trim() : null;
   if (!day) return new Response('Send "date" as YYYY-MM-DD', { status: 400 });
 
