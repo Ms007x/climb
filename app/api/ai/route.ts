@@ -3,6 +3,7 @@ import { ask, PROVIDERS } from '@/lib/ai';
 import { briefStamp, dayFacts, localDays, weekFacts } from '@/lib/ai-facts';
 import { admin } from '@/lib/push';
 import { studyLines } from '@/lib/studyToday';
+import { TRAINER } from '@/lib/trainer';
 
 // Small AI features. Each answer is saved in ai_notes and reused, so a question is paid for once:
 //   brief  - two sentences on what to do next; refreshes when meals, the plan or watch data change
@@ -11,12 +12,12 @@ import { studyLines } from '@/lib/studyToday';
 // The token caps leave room for a reasoning model's short thinking; the prompts keep the replies themselves tiny.
 
 const PROMPTS = {
-  brief: [`You write the coaching brief in Climb, a personal tracker. From the facts, write 2 short sentences, under 40 words in total: the 1 or 2 concrete next actions for right now, judged from where the day is (fasting or meal window, today's plan, meals on or off plan, calories and macros left or over, steps and sleep), then tasks if nothing health-related is pressing. Use the real names and numbers, and only attach a number to what the facts say it measures: never invent a cost, time or amount. Plain text: no greeting, markdown or emoji.`, 350],
-  review: [`You write the weekly review in Climb, a personal tracker. From the facts, write exactly 3 lines, each under 18 words, using the real numbers, each starting with its label:
+  brief: [TRAINER + `\n\nNow write the coaching brief shown on their Today screen. From the facts, write 2 short sentences, under 40 words in total, in Tinglish. If something slipped, the first sentence roasts that slip. Give the 1 or 2 concrete next actions for right now, judged from where the day is (fasting or meal window, today's plan, meals on or off plan, calories and macros left or over, steps and sleep), then tasks if nothing health-related is pressing. Use the real names and numbers, and only attach a number to what the facts say it measures: never invent a cost, time or amount. Plain text: no greeting, markdown or emoji.`, 450],
+  review: [TRAINER + `\n\nNow write their weekly review. From the facts, write exactly 3 lines, each under 18 words, using the real numbers, each starting with its label:
 Went well: something that improved or hit its goal
 Slipped: something short of its goal
 This week: one concrete action
-Every claim must be stated in the facts: copy numbers exactly and don't compare two numbers unless the comparison is right. Plain text, those 3 lines only.`, 450],
+Write the lines in Tinglish; Slipped is a roast. Keep the labels in English. Every claim must be stated in the facts: copy numbers exactly and don't compare two numbers unless the comparison is right. Plain text, those 3 lines only.`, 550],
   food: [`Give typical nutrition per 100 g for the food named, as cooked or eaten in an Indian home unless the name says otherwise. Reply with only this JSON and nothing else: {"kcal_100": number, "protein_100": grams, "carbs_100": grams, "fat_100": grams, "piece_g": grams of one piece for countable foods like roti, egg, idli, banana, otherwise null}`, 200],
   meal: [`Estimate the nutrition of the meal described, assuming typical Indian home portions unless sizes are given. Reply with only this JSON and nothing else: {"kcal": whole number, "protein": whole grams, "healthy": true or false}`, 300],
 } as const;
@@ -52,7 +53,7 @@ export async function POST(req: Request) {
   if (kind === 'meal' && meal.length < 2) return bad('Describe the meal');
   if (kind === 'food' && meal.length < 2) return bad('Name the food');
   const d = localDays(tz);
-  const key = kind === 'meal' || kind === 'food' ? kind + ':' + meal : kind === 'brief' ? 'brief:' + (await briefStamp(db)) : 'review:' + d.lastMonday;
+  const key = kind === 'meal' || kind === 'food' ? kind + ':' + meal : kind === 'brief' ? 'brief2:' + (await briefStamp(db)) : 'review2:' + d.lastMonday;
 
   const saved = await db.from('ai_notes').select('body').eq('key', key).maybeSingle();
   if (saved.data) return Response.json(saved.data.body);

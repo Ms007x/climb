@@ -11,7 +11,7 @@ const META = '\u001e'; // the server ends each reply with this, then a JSON note
 const KEY = 'climb:coach';
 const saved = (): Msg[] => { try { return JSON.parse(localStorage.getItem(KEY) ?? '[]'); } catch { return []; } };
 
-const STARTERS = ['How can I save more this month?', 'Where should I invest my savings?', 'Am I on track for my goals?', 'Build me a budget from my spending'];
+const STARTERS = ['How did I do today?', 'Who are you?', 'How can I save more this month?', 'Where should I invest my savings?'];
 
 export default function Coach() {
   const [msgs, setMsgs] = useState<Msg[]>(saved);
@@ -63,14 +63,14 @@ export default function Coach() {
 
   return (
     <div className="mx-auto flex max-w-2xl flex-col">
-      <PageHead back="/money" title="Coach" sub="Ask about saving and investing. Answers use your own spending, budgets and goals."
+      <PageHead back="/money" title="Coach" sub="Your AI training instructor. Strict, and roasts you in Tinglish when you slip. Ask about your day, food, tasks or money."
         right={msgs.length > 0 && !busy ? <button onClick={() => { const was = msgs; setMsgs([]); toast('Chat cleared', () => { setMsgs(was); toast('Undone'); }); }} className="press min-h-11 flex-none rounded-full border-[1.5px] border-line px-4 text-sm font-bold">Clear chat</button> : undefined} />
 
       {msgs.length === 0 && (
         <div className="mt-5">
           <div className="flex items-end gap-3">
             <ClimberHead size={40} />
-            <p className="rounded-2xl rounded-bl-sm bg-card px-4 py-3 text-[15px]">I’ve looked at your numbers. Ask me anything, or start with one of these.</p>
+            <p className="rounded-2xl rounded-bl-sm bg-card px-4 py-3 text-[15px]">Nee numbers anni chusa. Ask me anything, or start with one of these.</p>
           </div>
           <div className="mt-4 grid gap-2 sm:grid-cols-2">
             {STARTERS.map((s) => <button key={s} onClick={() => ask(s)} className="press min-h-12 rounded-2xl border-[1.5px] border-line bg-card px-4 py-2 text-left text-[15px] font-bold">{s}</button>)}
@@ -97,7 +97,7 @@ export default function Coach() {
         className="sticky bottom-[calc(84px+env(safe-area-inset-bottom))] mt-5 flex gap-2 rounded-full bg-snow/95 py-2 backdrop-blur md:bottom-4">
         <label htmlFor="coach-q" className="sr-only">Ask the coach</label>
         <input id="coach-q" value={text} onChange={(e) => setText(e.target.value)} maxLength={4000} autoComplete="off"
-          placeholder="Ask about saving or investing" className="h-12 min-w-0 flex-1 rounded-full border-[1.5px] border-line bg-card px-4" />
+          placeholder="Ask your trainer anything" className="h-12 min-w-0 flex-1 rounded-full border-[1.5px] border-line bg-card px-4" />
         <button disabled={busy || !text.trim()} className={btnCls + ' flex-none'}>{busy ? 'Thinking…' : 'Ask'}</button>
       </form>
       <p className="mt-1 text-center text-xs text-ink3">General guidance, not personal financial advice.</p>

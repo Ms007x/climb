@@ -1,5 +1,9 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { summary, userDb } from '@/lib/coach';
+import { dayFacts } from '@/lib/ai-facts';
+import { admin } from '@/lib/push';
+import { studyLines } from '@/lib/studyToday';
+import { TRAINER } from '@/lib/trainer';
 import { PROVIDERS, rest, resting, type Attempt } from '@/lib/ai';
 
 // The money coach: answers questions about saving and investing, grounded in the signed-in user's own numbers.
@@ -13,7 +17,9 @@ const MODEL = 'claude-opus-5-5';
 // What the next provider is told when the previous one stopped mid-answer.
 const HANDOFF = 'Your reply above was cut off part-way. Continue it from exactly where it stops: no repeating, no greeting, and don’t mention the interruption.';
 
-const SYSTEM = `You are the money coach inside Climb, a personal app where one person tracks their spending, budgets and savings. You are talking to that person about their own money. Their current numbers are in the next block; treat them as facts about this person.
+const SYSTEM = TRAINER + `
+
+You are chatting with them inside Climb, the app where they track their day (meals, steps, sleep, tasks, study) and their money. Their current numbers are in the next block; treat them as facts about this person. Use today's facts to call out slips even when they ask about something else, in one line, then answer the question.
 
 What good help looks like:
 - Ground every suggestion in their numbers. Quote the specific figures (a category, an amount, a goal) so the advice is clearly about them, not generic.
@@ -24,7 +30,7 @@ What good help looks like:
 - If monthly income is not set, say what you can from spending alone and suggest adding income in Settings for sharper advice.
 
 How to write:
-- Warm, direct and short, like a climbing partner who is good with money. Under 200 words unless they ask for detail.
+- Under 150 words unless they ask for detail.
 - Plain text. Use "- " bullets for lists. No headings, tables, bold or other markdown.
 - Use their currency symbol for all amounts.`;
 
@@ -66,8 +72,9 @@ export async function POST(req: Request) {
   if (messages.at(-1)!.role !== 'user') return bad('Bad conversation');
   const tz = Number.isFinite(body.tzOffset) && Math.abs(body.tzOffset!) <= 840 ? body.tzOffset! : 0;
 
-  const facts = await summary(db, tz);
-  if (!facts) return bad('Couldn’t read your numbers. Try again.', 502);
+  const [money, today] = await Promise.all([summary(db, tz), studyLines(admin(), user.user.id).then((s) => dayFacts(db, tz, s)).catch(() => null)]);
+  if (!money) return bad('Couldn’t read your numbers. Try again.', 502);
+  const facts = money + '\n\nToday so far:\n' + (today ?? 'Nothing logged today yet.');
 
   const headers = { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' };
   const clean = messages.map(({ role, content }) => ({ role, content })); // only what the APIs accept
