@@ -53,7 +53,7 @@ function ActivityCard() {
     <Card className="mt-3" label="Activity" say={say}>
       <div className="flex items-baseline justify-between"><b>Activity</b><span className="text-sm text-ink2">{when}, from your watch</span></div>
       <div className="mt-3 grid grid-cols-3 gap-2 text-center">
-        {[[last.steps?.toLocaleString('en-IN') ?? '–', 'steps'], [sleep ?? '–', 'sleep'], [last.resting_hr ? `${last.resting_hr}` : '–', 'resting bpm']].map(([v, k]) => (
+        {[[last.steps?.toLocaleString('en-IN') ?? '–', 'steps'], [sleep ?? '–', 'sleep'], [last.resting_hr ? `${last.resting_hr}` : '–', 'heart bpm']].map(([v, k]) => (
           <div key={k} className="rounded-2xl bg-sky px-2 py-3"><div className="sign text-[22px]">{v}</div><div className="text-[13px] text-ink2">{k}</div></div>
         ))}
       </div>
