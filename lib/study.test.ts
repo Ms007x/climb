@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { finishDate, gradeMcq, parseQuiz, portion, quizWait, studyLock } from './study.ts';
+import { finishDate, gradeMcq, parseGrade, parseQuiz, portion, quizWait, studyLock } from './study.ts';
 
 const L = (id: string, camp: number, created_at: string, done = false) => ({ id, camp, created_at, done });
 
@@ -27,6 +27,18 @@ test('parseQuiz accepts 4 multiple choice and 1 short answer, even inside prose'
   const qs = parseQuiz('Here you go:\n```json\n' + JSON.stringify(good) + '\n```');
   assert.equal(qs?.length, 5);
   assert.equal(qs?.filter((q) => q.options).length, 4);
+});
+
+test('parseQuiz keeps a one-line why when the AI gives one', () => {
+  const qs = parseQuiz(JSON.stringify([{ ...mcq('one'), why: 'Because b.' }, ...good.slice(1)]));
+  assert.equal(qs?.[0].why, 'Because b.');
+  assert.equal(qs?.[1].why, undefined);
+});
+
+test('parseQuiz reads a short answer that comes with an empty options list', () => {
+  const qs = parseQuiz(JSON.stringify([...good.slice(0, 4), { q: 'explain', options: [], answer: 0, ideal: 'because' }]));
+  assert.equal(qs?.[4].ideal, 'because');
+  assert.equal(qs?.[4].options, undefined);
 });
 
 test('parseQuiz rejects malformed quizzes', () => {
@@ -56,4 +68,12 @@ test('quiz wait: 10 minutes between quizzes, 6 a day', () => {
   assert.equal(quizWait(now - 4 * 6e4, 1, now), 6);
   assert.equal(quizWait(now - 11 * 6e4, 2, now), 0);
   assert.equal(quizWait(now - 60 * 6e4, 6, now), null);
+});
+
+test('parseGrade reads the verdict even when the AI breaks the JSON', () => {
+  assert.deepEqual(parseGrade('{"correct": true, "why": "Right idea."}'), { correct: true, why: 'Right idea.' });
+  assert.deepEqual(parseGrade('{"correct": false, "why": Misses the PCB entirely."}'), { correct: false, why: 'Misses the PCB entirely.' });
+  assert.deepEqual(parseGrade('Sure! {"correct":true}'), { correct: true, why: '' });
+  assert.equal(parseGrade('I think it is correct'), null);
+  assert.equal(parseGrade(null), null);
 });

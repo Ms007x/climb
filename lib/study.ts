@@ -1,7 +1,7 @@
 // Study rules shared by the study API, the lock and the screens. Pure: no database, no clock of their own.
 
 /** One quiz question. Multiple choice has 4 options and the right index; the short answer has an ideal answer. */
-export type Q = { q: string; options?: string[]; answer?: number; ideal?: string };
+export type Q = { q: string; options?: string[]; answer?: number; ideal?: string; why?: string };
 
 export const PASS = 4, GAP_MIN = 10, PER_DAY_MAX = 6;
 
@@ -29,16 +29,16 @@ export function parseQuiz(text: string): Q[] | null {
   if (!Array.isArray(raw) || raw.length !== 5) return null;
   const out: Q[] = [];
   for (const x of raw as Record<string, unknown>[]) {
-    const q = str(x?.q);
+    const q = str(x?.q), why = str(x?.why) ?? undefined;
     if (!q) return null;
-    if (Array.isArray(x.options)) {
+    if (Array.isArray(x.options) && x.options.length) { // an empty list is the AI's way of writing a short answer
       const opts = x.options.map(str);
       if (opts.length !== 4 || opts.some((o) => !o) || !Number.isInteger(x.answer) || (x.answer as number) < 0 || (x.answer as number) > 3) return null;
-      out.push({ q, options: opts as string[], answer: x.answer as number });
+      out.push({ q, options: opts as string[], answer: x.answer as number, ...(why && { why }) });
     } else {
       const ideal = str(x.ideal);
       if (!ideal) return null;
-      out.push({ q, ideal });
+      out.push({ q, ideal, ...(why && { why }) });
     }
   }
   return out.filter((q) => q.options).length === 4 ? out : null;
@@ -60,4 +60,12 @@ export function quizWait(lastAt: number | null, countToday: number, now: number)
   if (countToday >= PER_DAY_MAX) return null;
   if (lastAt == null) return 0;
   return Math.max(0, Math.ceil(GAP_MIN - (now - lastAt) / 6e4));
+}
+
+/** The AI's verdict on a short answer. Read loosely: it often drops a quote around "why", but "correct" is plain. */
+export function parseGrade(text: string | null): { correct: boolean; why: string } | null {
+  const c = text?.match(/"correct"\s*:\s*(true|false)/);
+  if (!c) return null;
+  const why = text!.match(/"why"\s*:\s*"?([^"}]*)/)?.[1]?.trim().slice(0, 300) ?? '';
+  return { correct: c[1] === 'true', why };
 }
