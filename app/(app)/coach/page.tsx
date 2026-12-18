@@ -95,13 +95,12 @@ export default function Coach() {
       <div ref={end} />
 
       <form onSubmit={(e) => { e.preventDefault(); ask(text); }}
-        className="sticky bottom-[calc(84px+env(safe-area-inset-bottom))] z-20 -mx-5 mt-5 flex gap-2 bg-snow px-5 py-2 shadow-[0_40px_0_0_var(--color-snow)] md:bottom-4 md:mx-0 md:px-0 md:shadow-none">
+        className="sticky bottom-[calc(55px+max(10px,env(safe-area-inset-bottom)))] z-20 -mx-5 mt-5 flex gap-2 bg-snow px-5 py-2 md:bottom-4 md:mx-0 md:px-0">
         <label htmlFor="coach-q" className="sr-only">Ask the coach</label>
         <input id="coach-q" value={text} onChange={(e) => setText(e.target.value)} maxLength={4000} autoComplete="off"
           placeholder="Ask your trainer anything" className="h-12 min-w-0 flex-1 rounded-full border-[1.5px] border-line bg-card px-4" />
         <button disabled={busy || !text.trim()} className={btnCls + ' flex-none'}>{busy ? 'Thinking…' : 'Ask'}</button>
       </form>
-      <p className="mt-1 text-center text-xs text-ink3">General guidance, not personal financial advice.</p>
     </div>
   );
 }

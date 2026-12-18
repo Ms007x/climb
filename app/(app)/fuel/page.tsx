@@ -135,18 +135,20 @@ export default function Fuel() {
   const once = async (...a: Parameters<typeof act>) => { if (busy.current) return; busy.current = true; try { await act(...a); } finally { busy.current = false; } };
   const profile = useProfile();
   const since = useMemo(() => addDays(startOfDay(), -29).toISOString(), [today0]);
-  const meals = useRows<Meal>('meals', { since, sinceCol: 'eaten_at', order: 'eaten_at' });
+  // 30 days for the streak and charts, without photos (up to 200 KB each); today's meals, with photos, for the slots.
+  const meals = useRows<Meal>('meals', { since, sinceCol: 'eaten_at', order: 'eaten_at', columns: 'id,user_id,kind,healthy,kcal,protein,note,eaten_at,slot,status,items,carbs,fat' });
+  const todayRows = useRows<Meal>('meals', { since: useMemo(() => startOfDay().toISOString(), [today0]), sinceCol: 'eaten_at', order: 'eaten_at' });
   const water = useRows<Water>('water', { since: useMemo(() => startOfDay().toISOString(), [today0]), sinceCol: 'logged_at' });
   const foods = useRows<Food>('foods', { order: 'name' });
   const plans = useRows<DayPlan>('day_plans', { since: useMemo(() => addDays(startOfDay(), -1).toISOString().slice(0, 10), [today0]), sinceCol: 'day' });
   const weights = useRows<Weight>('weights', { order: 'at' });
   const [, tick] = useState(0);
   useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 60_000); return () => clearInterval(t); }, []); // slots open and close on the minute
-  if (!profile || !meals || !water || !foods || !plans || !weights) return <Loading />;
+  if (!profile || !meals || !todayRows || !water || !foods || !plans || !weights) return <Loading />;
 
   const clock = localClock(profile.time_zone);
   const from = addDays(startOfDay(), -29);
-  const today = meals.filter((m) => dayIndex(m.eaten_at, from) === 29);
+  const today = todayRows;
   const todayPlans = plans.filter((p) => p.day === clock.date);
   const glasses = Math.max(water.reduce((a, w) => a + w.glasses, 0), 0);
   const kg = weights.at(-1)?.kg ?? null;

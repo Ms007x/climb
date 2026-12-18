@@ -19,7 +19,7 @@ const TABS: [string, string, string[]][] = [
 ];
 const SIDE: [string, string][] = [
   ['Today', '/'], ['Plan', '/plan'], ['Tasks', '/tasks'], ['Learn', '/learn'], ['Focus', '/focus'], ['Library', '/library'],
-  ['Money', '/money'], ['Savings', '/savings'], ['Coach', '/coach'], ['Fuel', '/fuel'], ['Trail log', '/insights'], ['Settings', '/settings'],
+  ['Money', '/money'], ['Savings', '/savings'], ['Coach', '/coach'], ['Fuel', '/fuel'], ['Settings', '/settings'],
 ];
 
 // Bottom bar icons: 24-unit grid, drawn with the text colour so the active tab lights up with it.
@@ -79,7 +79,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </nav>
       </aside>
 
-      <main className="mx-auto w-full min-w-0 max-w-5xl px-5 pt-[max(20px,env(safe-area-inset-top))] pb-[calc(176px+env(safe-area-inset-bottom))] md:px-10 md:pt-10 md:pb-16">
+      <main className={`mx-auto w-full min-w-0 max-w-5xl px-5 pt-[max(20px,env(safe-area-inset-top))] md:px-10 md:pt-10 md:pb-16 ${path === '/coach' ? 'pb-[calc(55px+max(10px,env(safe-area-inset-bottom)))]' : 'pb-[calc(176px+env(safe-area-inset-bottom))]'}`}>
         {ready ? <ViewTransition default="page">{children}</ViewTransition> : <Loading />}
       </main>
 

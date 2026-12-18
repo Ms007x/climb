@@ -6,6 +6,7 @@ import { daysInMonth, dueLabel, hhmm, isToday, money, monthName, perDay, startOf
 import { Mountain, Steps } from '@/components/charts';
 import { Bar, Card, Empty, Loading, Tick } from '@/components/ui';
 import { openEdit } from '@/components/Edit';
+import { ClimberHead } from '@/components/Climber';
 import { blockSay, taskSay } from '@/lib/say';
 import { useAiNote } from '@/lib/askAi';
 import { foodStatus, localClock, phase, taskFailedNow, type Slots } from '@/lib/schedule';
@@ -72,8 +73,10 @@ export default function Today() {
             return <Link href="/fuel" className="block text-sm text-ink2">{{ fasting: `Fasting · Meal 1 in ${h(ph.minsToNext ?? 0)}`, meal1: 'Meal 1 window open', between: `Meal 2 in ${h(ph.minsToNext ?? 0)}`, meal2: 'Meal 2 window open', closed: 'Eating window closed' }[ph.now]}</Link>; })()}
         </div>
         <div className="flex gap-2">
-          <Link href="/insights" className="press flex min-h-11 items-center rounded-full border-[1.5px] border-line px-4 text-sm font-bold">Trail log</Link>
-          <Link href="/settings" className="press flex min-h-11 items-center rounded-full border-[1.5px] border-line px-4 text-sm font-bold">Settings</Link>
+          <Link href="/coach" aria-label="Ask your trainer" className="press flex size-11 items-center justify-center rounded-full border-[1.5px] border-line"><ClimberHead size={26} /></Link>
+          <Link href="/settings" aria-label="Settings" className="press flex size-11 items-center justify-center rounded-full border-[1.5px] border-line">
+            <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z" /></svg>
+          </Link>
         </div>
       </header>
 

@@ -59,7 +59,7 @@ export function clearCache() {
  * components show it; each table has one realtime channel; a write reloads only the table it touched;
  * reloads that overlap are merged into one.
  */
-type Query = { table: string; since?: string; sinceCol?: string; order?: string; subs: Set<() => void>; busy: boolean; again: boolean };
+type Query = { table: string; since?: string; sinceCol?: string; order?: string; columns?: string; subs: Set<() => void>; busy: boolean; again: boolean };
 const queries = new Map<string, Query>();
 const channels = new Map<string, ReturnType<typeof supabase.channel>>();
 
@@ -70,7 +70,7 @@ async function refresh(key: string) {
   q.busy = true;
   do {
     q.again = false;
-    let req = supabase.from(q.table).select('*');
+    let req = supabase.from(q.table).select((q.columns ?? '*') as '*'); // typed as '*': columns only drops big fields
     if (q.since && q.sinceCol) req = req.gte(q.sinceCol, q.since);
     if (q.order) req = req.order(q.order, { ascending: true });
     const { data, error } = await req;
@@ -114,11 +114,12 @@ function watch(key: string, init: Omit<Query, 'subs' | 'busy' | 'again'>, fn: ()
  * Shows the last saved copy at once, then reloads after our own writes (via act),
  * on realtime changes from other devices, and when the connection comes back.
  */
-export function useRows<T>(table: string, opts: { since?: string; sinceCol?: string; order?: string } = {}): T[] | null {
-  const { since, sinceCol, order } = opts;
-  const key = [table, since, sinceCol, order].join('|');
+/** columns: leave out big ones (like meal photos) where a page doesn't show them. Default all. */
+export function useRows<T>(table: string, opts: { since?: string; sinceCol?: string; order?: string; columns?: string } = {}): T[] | null {
+  const { since, sinceCol, order, columns } = opts;
+  const key = [table, since, sinceCol, order, columns].join('|');
   const [, bump] = useState(0);
-  useEffect(() => watch(key, { table, since, sinceCol, order }, () => bump((n) => n + 1)), [key, table, since, sinceCol, order]);
+  useEffect(() => watch(key, { table, since, sinceCol, order, columns }, () => bump((n) => n + 1)), [key, table, since, sinceCol, order, columns]);
   return cached(key) as T[] | null;
 }
 

@@ -26,13 +26,14 @@ const LABEL: Record<string, string> = { on_plan: 'on plan', off_plan: 'off plan'
 export async function briefStamp(db: Db) {
   const { data: p } = await db.from('profiles').select('time_zone,bedtime,meal1_from,meal1_to,meal2_from,meal2_to').single();
   const now = Date.now(), c = localClock(p?.time_zone ?? 'UTC', now), midnight = new Date(now - (now % 6e4) - c.min * 6e4).toISOString();
-  const [m, pl, hd, ld] = await Promise.all([
+  const [m, pl, hd, ld, tk] = await Promise.all([
     db.from('meals').select('id', { count: 'exact', head: true }).gte('eaten_at', midnight),
     db.from('day_plans').select('meal', { count: 'exact', head: true }).eq('day', c.date),
     db.from('health_days').select('updated_at').order('updated_at', { ascending: false }).limit(1).maybeSingle(),
     db.from('lessons').select('id', { count: 'exact', head: true }).eq('done', true),
+    db.from('tasks').select('id', { count: 'exact', head: true }).is('done_at', null), // finishing a task refreshes the brief
   ]);
-  return `${c.date}:${nightPhase(p?.bedtime ?? null, c.min)}:${p ? phase(p as Slots, c.min).now : '-'}:${m.count ?? 0}:${pl.count ?? 0}:${hd.data?.updated_at?.slice(11, 16) ?? '-'}:${ld.count ?? 0}`;
+  return `${c.date}:${nightPhase(p?.bedtime ?? null, c.min)}:${p ? phase(p as Slots, c.min).now : '-'}:${m.count ?? 0}:${pl.count ?? 0}:${hd.data?.updated_at?.slice(11, 16) ?? '-'}:${ld.count ?? 0}:${tk.count ?? 0}`;
 }
 
 /** Plan, meals, macros, steps and sleep for today, from the profile's own time zone. */

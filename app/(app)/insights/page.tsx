@@ -38,7 +38,7 @@ export default function Insights() {
 
   return (
     <div className="mx-auto max-w-3xl">
-      <PageHead back="/" title="Trail log" sub="The last four weeks." />
+      <PageHead back="/" title="Progress" sub="The last four weeks." />
 
       <div className="mt-4 grid grid-cols-3 gap-2.5">
         {[[total.toLocaleString('en-US') + ' m', `climbed (${prev ? (total >= prev ? '+' : '') + Math.round(((total - prev) / prev) * 100) + '%' : 'first month'})`],

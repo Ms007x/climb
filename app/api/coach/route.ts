@@ -1,4 +1,3 @@
-import Anthropic from '@anthropic-ai/sdk';
 import { summary, userDb } from '@/lib/coach';
 import { dayFacts } from '@/lib/ai-facts';
 import { admin } from '@/lib/push';
@@ -11,8 +10,6 @@ import { PROVIDERS, rest, resting, type Attempt } from '@/lib/ai';
 // Free by default: OpenAI-compatible chat APIs tried in order, so when one hits its free limit the next answers.
 // Groq first (AI_API_KEY, console.groq.com), then OpenRouter (AI_FALLBACK_API_KEY, openrouter.ai). URLs and models can be overridden.
 // If neither key is set but ANTHROPIC_API_KEY is, Claude answers (paid).
-
-const MODEL = 'claude-opus-5-5';
 
 // What the next provider is told when the previous one stopped mid-answer.
 const HANDOFF = 'Your reply above was cut off part-way. Continue it from exactly where it stops: no repeating, no greeting, and don’t mention the interruption.';
@@ -50,8 +47,8 @@ export async function POST(req: Request) {
   const token = req.headers.get('authorization')?.replace(/^Bearer /, '');
   if (!token) return bad('Sign in again', 401);
   if (Number(req.headers.get('content-length')) > 150_000) return bad('Conversation too long', 413);
-  const claude = !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
-  if (!PROVIDERS.length && !claude) return bad('The coach isn’t set up yet: add a free AI_API_KEY from console.groq.com to the server’s environment.', 503);
+  // Free providers only: the app must never cost money.
+  if (!PROVIDERS.length) return bad('The coach isn’t set up yet: add a free AI_API_KEY from console.groq.com to the server’s environment.', 503);
 
   // Who's asking, before reading anything they sent.
   const db = userDb(token);
@@ -78,40 +75,8 @@ export async function POST(req: Request) {
 
   const headers = { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' };
   const clean = messages.map(({ role, content }) => ({ role, content })); // only what the APIs accept
-  if (PROVIDERS.length) return new Response(freeStream(SYSTEM + '\n\n' + facts, clean, (attempts, answeredBy) =>
+  return new Response(freeStream(SYSTEM + '\n\n' + facts, clean, (attempts, answeredBy) =>
     db.from('coach_runs').insert({ attempts, answered_by: answeredBy }).then(({ error }) => { if (error) console.error('coach log failed', error.message); })), { headers });
-
-  const client = new Anthropic();
-  const stream = client.beta.messages.stream({
-    model: MODEL,
-    max_tokens: 64000,
-    output_config: { effort: 'medium' },
-    betas: ['server-side-fallback-2026-07-01'],
-    fallbacks: 'default', // if a safety check declines, the API retries on a suitable model in the same call
-    cache_control: { type: 'ephemeral' },
-    system: [{ type: 'text', text: SYSTEM }, { type: 'text', text: facts }],
-    messages,
-  });
-
-  const enc = new TextEncoder();
-  return new Response(new ReadableStream({
-    async start(ctrl) {
-      stream.on('text', (t) => ctrl.enqueue(enc.encode(t)));
-      try {
-        const msg = await stream.finalMessage();
-        if (msg.stop_reason === 'refusal') ctrl.enqueue(enc.encode('\n\nI can’t help with that one. Try asking it another way.'));
-      } catch (err) {
-        const why = err instanceof Anthropic.AuthenticationError ? 'the API key was rejected'
-          : err instanceof Anthropic.RateLimitError ? 'it’s busy right now, try again in a minute'
-          : err instanceof Anthropic.APIError ? `the AI service returned an error (${err.status})`
-          : 'the connection dropped';
-        console.error('coach failed', err);
-        ctrl.enqueue(enc.encode(`\n\nThe coach couldn’t finish: ${why}.`));
-      }
-      ctrl.close();
-    },
-    cancel() { stream.abort(); },
-  }), { headers });
 }
 
 // Marks the end of the reply text; after it comes a JSON line saying which AI answered (the app shows it, never as text).

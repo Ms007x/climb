@@ -35,7 +35,7 @@ export async function POST(req: Request) {
 
   if (saved.length) {
     const { error } = await db.from('health_days').upsert({ user_id: who.id, day, ...row, updated_at: new Date().toISOString() });
-    if (error) return new Response('Couldn’t save: ' + error.message, { status: 500 });
+    if (error) { console.error('health save failed', error.message); return new Response('Couldn’t save. Check the date and numbers, then try again.', { status: 500 }); }
   }
 
   // A weight from Health becomes a weigh-in, unless the latest weigh-in already says the same.
@@ -44,7 +44,7 @@ export async function POST(req: Request) {
     const { data: lastW } = await db.from('weights').select('kg').eq('user_id', who.id).order('at', { ascending: false }).limit(1).maybeSingle();
     if (!lastW || Math.abs(+lastW.kg - kg) >= 0.05) {
       const { error } = await db.from('weights').insert({ user_id: who.id, kg: Math.round(kg * 10) / 10 });
-      if (error) return new Response('Couldn’t save weight: ' + error.message, { status: 500 });
+      if (error) { console.error('weight save failed', error.message); return new Response('Couldn’t save weight. Try again.', { status: 500 }); }
       saved.push('weight');
     }
   }

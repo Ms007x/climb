@@ -101,7 +101,7 @@ export async function POST(req: Request) {
     const m = macrosOf(items, foods);
     const status = resolved ? 'extra' : check.verdict === 'match' && samePlan(items, plan) ? 'on_plan' : 'off_plan';
     const { error } = await insert({ kind: resolved ? 'Snack' : kind, slot: resolved ? null : slot, status, items, photo: check.photo, kcal: m.kcal, protein: m.protein, carbs: m.carbs, fat: m.fat });
-    if (error) return bad('Couldn’t save: ' + error.message, 500);
+    if (error) return bad(saveError(error), 500);
     await server.from('ai_notes').delete().eq('user_id', user.user.id).eq('key', noteKey);
     const goal = dayGoal(p, w?.kg == null ? null : +w.kg), over = overBy(sumMacros([...(meals ?? []), m]), goal);
     return Response.json({ status, macros: m, over, walk: over > 0 && w ? walkFor(over, +w.kg) : null });
@@ -112,19 +112,25 @@ export async function POST(req: Request) {
     if (clock.min < start) return bad(`Meal ${slot} hasn’t started yet.`);
     if (b.action === 'skip') {
       const { error } = await insert({ kind, slot, status: 'skipped' });
-      return error ? bad('Couldn’t save: ' + error.message, 500) : Response.json({ status: 'skipped' });
+      return error ? bad(saveError(error), 500) : Response.json({ status: 'skipped' });
     }
     if (clock.min < end) return bad(`Meal ${slot} is still open. Take its photo.`);
     const items = b.items == null ? [] : cleanItems(b.items, foods);
     if (!items) return bad('Pick what you ate from your foods.');
     const { error } = await insert({ kind, slot, status: 'missed' });
-    if (error) return bad('Couldn’t save: ' + error.message, 500);
+    if (error) return bad(saveError(error), 500);
     if (items.length) {
       const m = macrosOf(items, foods);
       const { error: e2 } = await insert({ kind: 'Snack', status: 'extra', items, kcal: m.kcal, protein: m.protein, carbs: m.carbs, fat: m.fat });
-      if (e2) return bad('Couldn’t save: ' + e2.message, 500);
+      if (e2) return bad(saveError(e2), 500);
     }
     return Response.json({ status: 'missed' });
   }
   return bad('Bad request');
+}
+
+function saveError(e: { code?: string; message: string }) {
+  if (e.code === 'P0001') return e.message; // our own trigger messages are written for him
+  console.error('meal save failed', e.message);
+  return 'Couldn’t save. Try again.';
 }
