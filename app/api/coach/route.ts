@@ -7,9 +7,9 @@ import { PROVIDERS, rest, resting, type Attempt } from '@/lib/ai';
 
 // The money coach: answers questions about saving and investing, grounded in the signed-in user's own numbers.
 // Data is read with the user's own token, so row-level security limits it to their rows.
-// Free by default: OpenAI-compatible chat APIs tried in order, so when one hits its free limit the next answers.
-// Groq first (AI_API_KEY, console.groq.com), then OpenRouter (AI_FALLBACK_API_KEY, openrouter.ai). URLs and models can be overridden.
-// If neither key is set but ANTHROPIC_API_KEY is, Claude answers (paid).
+// Free only: OpenAI-compatible chat APIs tried in order, so when one hits its free limit the next answers.
+// Chat tries Gemini first: in the trainer eval it read the facts and the clock best. The rest keep PROVIDERS' order.
+const CHAT = [...PROVIDERS].sort((a, b) => Number(b.name === 'Gemini') - Number(a.name === 'Gemini'));
 
 // What the next provider is told when the previous one stopped mid-answer.
 const HANDOFF = 'Your reply above was cut off part-way. Continue it from exactly where it stops: no repeating, no greeting, and don’t mention the interruption.';
@@ -95,15 +95,17 @@ function freeStream(system: string, messages: Msg[], log: (a: Attempt[], answere
       let out = '', shown = 0, answeredBy: string | null = null, lastStatus = 0;
       // Sends what's safe to show. Holds back the last HEAD chars until `all`, so a reply that starts over is cut before it shows.
       const flush = (all: boolean) => { const upto = all ? out.length : out.length - HEAD; if (upto > shown) { say(out.slice(shown, upto)); shown = upto; } };
-      for (const p of PROVIDERS) {
+      for (const p of CHAT) {
         if ((resting.get(p.name) ?? 0) > Date.now()) { attempts.push({ provider: p.name, model: p.model, ok: false, reason: 'resting after a limit', chars: 0, ms: 0 }); continue; }
         const t0 = Date.now(), handoff = out.length > 0, before = out.length;
         const convo = handoff ? [...messages, { role: 'assistant', content: out }, { role: 'user', content: HANDOFF }] : messages;
         const a: Attempt = { provider: p.name, model: p.model, ok: false, chars: 0, ms: 0, ...(handoff && { handoff }) };
         attempts.push(a);
+        // A free model can sit in a queue for minutes: give up on it if no words come within 20 s, and the next one answers.
+        const stall = new AbortController(), timer = setTimeout(() => stall.abort(), 20_000);
         try {
           const res = await fetch(p.url + '/chat/completions', {
-            method: 'POST', signal: ac.signal,
+            method: 'POST', signal: AbortSignal.any([ac.signal, stall.signal]),
             headers: { Authorization: 'Bearer ' + p.key, 'Content-Type': 'application/json' },
             body: JSON.stringify({ model: p.model, ...(p.models && { models: p.models }), ...p.lean, stream: true, ...(p.name !== 'Mistral' && { stream_options: { include_usage: true } }), max_tokens: 4000, messages: [{ role: 'system', content: system }, ...convo] }),
           });
@@ -127,6 +129,7 @@ function freeStream(system: string, messages: Msg[], log: (a: Attempt[], answere
                 const j = JSON.parse(l.slice(6)), c = j.choices?.[0];
                 if (j.usage?.total_tokens) a.tokens = j.usage.total_tokens; // the last chunk reports the request's tokens
                 if (c?.delta?.content) {
+                  clearTimeout(timer);
                   out += c.delta.content;
                   const cut = cutRepeat(out);
                   if (cut !== out) { out = cut; repeated = true; } else flush(false);
@@ -141,8 +144,8 @@ function freeStream(system: string, messages: Msg[], log: (a: Attempt[], answere
           a.reason = 'stream ended early'; // cut off: the next provider continues from `out`
         } catch (err) {
           if (ac.signal.aborted) { a.reason = 'reader left'; break; }
-          a.chars = out.length - before; a.reason = 'connection dropped';
-        } finally { a.ms = Date.now() - t0; if (!ac.signal.aborted) flush(true); }
+          a.chars = out.length - before; a.reason = stall.signal.aborted ? 'no reply in 20 s' : 'connection dropped';
+        } finally { clearTimeout(timer); a.ms = Date.now() - t0; if (!ac.signal.aborted) flush(true); }
       }
       if (!answeredBy && !ac.signal.aborted) {
         console.error('coach: every provider failed', attempts);
