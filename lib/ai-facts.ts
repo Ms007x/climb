@@ -110,6 +110,7 @@ export async function dayFacts(db: Db, tz: number, study: string[] = []) {
     dueToday.length > failedToday.length ? `Due today: ${dueToday.filter((x) => !failedToday.includes(x)).map((x) => x.title).join('; ')}.` : failedToday.length ? '' : 'Nothing due today.',
     bedNow && study.some((l) => l.includes('not passed')) ? 'FAILED today: study quiz not passed by bedtime.' : '',
     b.data!.length ? `Schedule: ${b.data!.map((x) => `${hm(x.starts_at)} ${x.title}`).join('; ')}.` : 'No blocks scheduled.',
+    `Study today so far: ${sum(s.data!.filter((x) => new Date(x.started_at).getTime() >= midnight), (x) => x.minutes)} of ${pr.daily_goal_min} min goal.`,
     `Study yesterday: ${yesterdayMin} of ${pr.daily_goal_min} min goal (${yesterdayMin >= pr.daily_goal_min ? 'goal met' : `${pr.daily_goal_min - yesterdayMin} min short`}).`,
     `Spent this month so far: ${cur}${Math.round(spent)} in total${budget ? ` of ${cur}${Math.round(budget)} budgeted (${spent > budget ? 'over budget' : 'within budget'})` : ''}.`,
     m.data!.length ? `Yesterday's food: ${m.data!.length} meals, ${m.data!.filter((x) => x.healthy).length} healthy, ${sum(m.data!, (x) => x.kcal ?? 0)} of ${pr.kcal_goal} kcal; water ${sum(w.data!, (x) => x.glasses)} of ${pr.water_goal}.` : '',
