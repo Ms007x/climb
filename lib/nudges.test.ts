@@ -6,7 +6,7 @@ const slots = { meal1_from: '13:00', meal1_to: '14:00', meal2_from: '20:30', mea
 const zero = { kcal: 0, protein: 0, carbs: 0, fat: 0 }, goal = { kcal: 1800, protein: 115, carbs: 200, fat: 50 };
 const base = { min: 9 * 60, weekday: 3, slots, planWritten: false, plan: { 1: 'Rice 150 g, Dal 200 g', 2: 'Roti 120 g' }, logged: [] as (1 | 2)[],
   steps: null as number | null, stepGoal: 8000, eaten: zero, goal, kg: 80, daysSinceWeighIn: 1 as number | null, sent: [] as string[],
-  studyFrom: null as number | null, studyDue: [] as string[] };
+  studyFrom: null as number | null, studyDue: [] as string[], atWork: false };
 const kinds = (o: Partial<typeof base>) => dueNudges({ ...base, ...o }).map((n) => n.kind);
 
 test('plan reminder from 10:00 only', () => { assert.deepEqual(kinds({ min: 599 }), []); assert.deepEqual(kinds({ min: 600 }), ['plan']); });
@@ -49,4 +49,8 @@ test('study nudge from the study lock time while a course is due', () => {
   assert.equal(n?.body, 'Pass today’s OS quiz to unlock your apps (DBMS too).');
   assert.deepEqual(kinds({ min: 1200, planWritten: true, logged: [1, 2], studyFrom: null, studyDue: ['OS'] }), []);
   assert.deepEqual(kinds({ min: 1200, planWritten: true, logged: [1, 2], studyFrom: 1140, studyDue: [] }), []);
+});
+
+test('no study nudge while at the office', () => {
+  assert.deepEqual(kinds({ min: 1140, planWritten: true, logged: [1, 2], studyFrom: 1140, studyDue: ['OS'], atWork: true }), []);
 });

@@ -2,7 +2,7 @@ import 'server-only';
 import type { admin, Push } from './push';
 import { dueNudges } from './nudges';
 import { dayGoal, stepGoal, sumMacros } from './goals';
-import { localClock, type Slots } from './schedule';
+import { localClock, workPhase, type Slots } from './schedule';
 import type { PlanItem } from './foods';
 import { studyFromMin, studyToday } from './studyToday';
 
@@ -11,7 +11,7 @@ export async function healthNudges(db: ReturnType<typeof admin>, now: number) {
   const { data: subs } = await db.from('push_subscriptions').select('user_id');
   const out: { userId: string; msg: Push }[] = [];
   for (const userId of [...new Set((subs ?? []).map((s) => s.user_id as string))]) {
-    const { data: p } = await db.from('profiles').select('time_zone, meal1_from, meal1_to, meal2_from, meal2_to, kcal_goal, protein_goal, carbs_goal, fat_goal, goal_weight_kg, step_goal, study_from').eq('id', userId).single();
+    const { data: p } = await db.from('profiles').select('time_zone, meal1_from, meal1_to, meal2_from, meal2_to, kcal_goal, protein_goal, carbs_goal, fat_goal, goal_weight_kg, step_goal, study_from, work_from, work_to').eq('id', userId).single();
     if (!p) continue;
     const clock = localClock(p.time_zone, now), midnight = new Date(now - (now % 6e4) - clock.min * 6e4).toISOString();
     const [{ data: plans }, { data: meals }, { data: w }, { data: day }, { data: sent }, study] = await Promise.all([
@@ -31,6 +31,7 @@ export async function healthNudges(db: ReturnType<typeof admin>, now: number) {
       steps: day?.steps ?? null, stepGoal: p.step_goal ?? stepGoal(null), eaten: sumMacros(meals ?? []), goal: dayGoal(p, kg), kg,
       daysSinceWeighIn: w ? Math.floor((now - new Date(w.at).getTime()) / 864e5) : null, sent: (sent ?? []).map((s) => s.kind),
       studyFrom: studyFromMin(p.study_from), studyDue: (study ?? []).filter((c) => !c.passed).map((c) => c.title),
+      atWork: workPhase(p.work_from, p.work_to, clock.weekday, clock.min) === 'at',
     });
     if (!due.length) continue;
     // Claim first: only kinds this tick actually inserted get sent, so overlapping ticks never double up.

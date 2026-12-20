@@ -2,7 +2,7 @@
 import type { userDb } from './coach';
 import { macrosOf, type Food, type PlanItem } from './foods.ts';
 import { dayGoal, overBy, stepGoal, sumMacros, walkFor } from './goals.ts';
-import { foodStatus, localClock, mealFailed, nightPhase, phase, SLEEP_MIN, taskFailed, type Slots } from './schedule.ts';
+import { foodStatus, localClock, mealFailed, nightPhase, phase, SLEEP_MIN, taskFailed, workPhase, type Slots } from './schedule.ts';
 
 type Db = ReturnType<typeof userDb>;
 const DAY = 864e5;
@@ -19,12 +19,12 @@ export function localDays(tz: number, now = Date.now()) {
 
 const sum = <T>(rows: T[], f: (r: T) => number) => rows.reduce((a, r) => a + f(r), 0);
 
-const HEALTH_PROFILE = 'time_zone,meal1_from,meal1_to,meal2_from,meal2_to,kcal_goal,protein_goal,carbs_goal,fat_goal,goal_weight_kg,step_goal,sleep_goal_min,bedtime';
+const HEALTH_PROFILE = 'time_zone,meal1_from,meal1_to,meal2_from,meal2_to,kcal_goal,protein_goal,carbs_goal,fat_goal,goal_weight_kg,step_goal,sleep_goal_min,bedtime,work_from,work_to';
 const LABEL: Record<string, string> = { on_plan: 'on plan', off_plan: 'off plan', skipped: 'skipped', missed: 'missed', extra: 'extra' };
 
 /** What changes the brief: today's meals, the plan, the latest watch sync. Part of the brief's cache key, so it refreshes then. */
 export async function briefStamp(db: Db) {
-  const { data: p } = await db.from('profiles').select('time_zone,bedtime,meal1_from,meal1_to,meal2_from,meal2_to').single();
+  const { data: p } = await db.from('profiles').select('time_zone,bedtime,meal1_from,meal1_to,meal2_from,meal2_to,work_from,work_to').single();
   const now = Date.now(), c = localClock(p?.time_zone ?? 'UTC', now), midnight = new Date(now - (now % 6e4) - c.min * 6e4).toISOString();
   const [m, pl, hd, ld, tk] = await Promise.all([
     db.from('meals').select('id', { count: 'exact', head: true }).gte('eaten_at', midnight),
@@ -33,7 +33,19 @@ export async function briefStamp(db: Db) {
     db.from('lessons').select('id', { count: 'exact', head: true }).eq('done', true),
     db.from('tasks').select('id', { count: 'exact', head: true }).is('done_at', null), // finishing a task refreshes the brief
   ]);
-  return `${c.date}:${nightPhase(p?.bedtime ?? null, c.min)}:${p ? phase(p as Slots, c.min).now : '-'}:${m.count ?? 0}:${pl.count ?? 0}:${hd.data?.updated_at?.slice(11, 16) ?? '-'}:${ld.count ?? 0}:${tk.count ?? 0}`;
+  return `${c.date}:${nightPhase(p?.bedtime ?? null, c.min)}:${workPhase(p?.work_from ?? null, p?.work_to ?? null, c.weekday, c.min)}:${p ? phase(p as Slots, c.min).now : '-'}:${m.count ?? 0}:${pl.count ?? 0}:${hd.data?.updated_at?.slice(11, 16) ?? '-'}:${ld.count ?? 0}:${tk.count ?? 0}`;
+}
+
+/** Where the work day is, so the trainer only asks for what fits: no study or reading at the office. */
+function workLine(from: string | null, to: string | null, w: 'off' | 'before' | 'at' | 'after', bedtime: string | null) {
+  if (!from || !to) return '';
+  const f = from.slice(0, 5), t = to.slice(0, 5), study = `Study and reading happen after office, from ${t}${bedtime ? ` until bedtime ${bedtime.slice(0, 5)}` : ''}.`;
+  return {
+    off: 'No office today (weekend): a free day for study, steps and rest.',
+    before: `Office today ${f}-${t}; they get ready and leave before ${f}. Don't order study or reading now. ${study}`,
+    at: `AT THE OFFICE until ${t}: they cannot study or read now. Only what fits at work: water, short walks on breaks, meals on time.`,
+    after: `Office done for today (${f}-${t}). ${study}`,
+  }[w];
 }
 
 /** Plan, meals, macros, steps and sleep for today, from the profile's own time zone. */
@@ -57,6 +69,7 @@ async function healthLines(db: Db) {
   const hhmm = `${String(Math.floor(c.min / 60)).padStart(2, '0')}:${String(c.min % 60).padStart(2, '0')}`;
   return [
     `Local time now: ${hhmm}. ${{ day: 'Daytime.', 'wind-down': 'WIND-DOWN: bedtime within the hour.', sleep: 'SLEEP TIME: they should be asleep, not on the phone.' }[nightPhase(p.bedtime, c.min)]}`,
+    workLine(p.work_from, p.work_to, workPhase(p.work_from, p.work_to, c.weekday, c.min), p.bedtime),
     `Now: ${{ fasting: `fasting, Meal 1 opens in ${span(ph.minsToNext ?? 0)}`, meal1: 'Meal 1 window is open', between: `between meals, Meal 2 opens in ${span(ph.minsToNext ?? 0)}`, meal2: 'Meal 2 window is open', closed: 'eating window closed for today' }[ph.now]}.`,
     plan(1).length || plan(2).length
       ? `Plan: ${([1, 2] as const).map((n) => `Meal ${n} = ${plan(n).map((i) => `${i.name} ${i.grams} g`).join(', ') || 'nothing planned'}`).join('; ')}.`

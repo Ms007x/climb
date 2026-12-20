@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { foodStatus, localClock, lockState, mealFailed, nightPhase, phase, planEditable, sleepLock, slotAt, taskFailed } from './schedule.ts';
+import { foodStatus, localClock, lockState, mealFailed, nightPhase, workPhase, phase, planEditable, sleepLock, slotAt, taskFailed } from './schedule.ts';
 
 const slots = { meal1_from: '13:00', meal1_to: '14:00', meal2_from: '20:30:00', meal2_to: '21:00' };
 const at = (h: number, m = 0) => h * 60 + m;
@@ -80,4 +80,14 @@ test('task failed: due an earlier day, or due today once the sleep window starts
   assert.equal(taskFailed(day + 9 * h, day + 22.5 * h, day, at(22, 30), null), true); // 10 pm default
   assert.equal(taskFailed(day + 20 * h, day + 1 * h, day, at(1), '23:00'), false); // after midnight: today's work is still ahead
   assert.equal(taskFailed(null, day + 23 * h, day, at(23), '23:00'), false); // someday tasks never fail
+});
+
+test('work phase: Mon-Fri office hours, off on weekends or when unset', () => {
+  assert.equal(workPhase('10:00', '19:00', 1, at(7)), 'before');
+  assert.equal(workPhase('10:00', '19:00', 1, at(10)), 'at');
+  assert.equal(workPhase('10:00', '19:00', 5, at(18, 59)), 'at');
+  assert.equal(workPhase('10:00', '19:00', 5, at(19)), 'after');
+  assert.equal(workPhase('10:00', '19:00', 6, at(12)), 'off');
+  assert.equal(workPhase('10:00', '19:00', 0, at(12)), 'off');
+  assert.equal(workPhase(null, null, 2, at(12)), 'off');
 });

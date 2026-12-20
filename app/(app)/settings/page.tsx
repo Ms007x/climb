@@ -153,7 +153,7 @@ export default function Settings() {
   const [push, setPush] = useState<'unsupported' | 'install' | 'off' | 'on' | 'blocked'>('off');
 
   useEffect(() => {
-    if (profile) setForm(Object.fromEntries([...GOALS.map(([k]) => [k, String(profile[k])]), ['currency', profile.currency], ['monthly_income', profile.monthly_income == null ? '' : String(profile.monthly_income)], ['study_from', profile.study_from?.slice(0, 5) ?? ''], ['bedtime', profile.bedtime?.slice(0, 5) ?? '']]));
+    if (profile) setForm(Object.fromEntries([...GOALS.map(([k]) => [k, String(profile[k])]), ['currency', profile.currency], ['monthly_income', profile.monthly_income == null ? '' : String(profile.monthly_income)], ['study_from', profile.study_from?.slice(0, 5) ?? ''], ['bedtime', profile.bedtime?.slice(0, 5) ?? ''], ['work_from', profile.work_from?.slice(0, 5) ?? ''], ['work_to', profile.work_to?.slice(0, 5) ?? '']]));
   }, [profile?.id]); // eslint-disable-line react-hooks/exhaustive-deps -- fill once: a background sync must not wipe typing
 
   useEffect(() => {
@@ -171,7 +171,7 @@ export default function Settings() {
     e.preventDefault();
     // Goals are whole numbers of at least 1 (they divide charts); the money target may be 0 or have cents.
     const row = Object.fromEntries(GOALS.map(([k]) => [k, k === 'saving_target' ? Math.max(0, +form[k] || 0) : Math.max(1, Math.round(+form[k] || 1))]).map(([k, v]) => [k, Math.min(v as number, MAX[k as keyof Profile] ?? Infinity)]));
-    await act(supabase.from('profiles').update({ ...row, currency: form.currency, study_from: form.study_from || null, bedtime: form.bedtime || null, monthly_income: form.monthly_income === '' ? null : Math.min(Math.max(0, +form.monthly_income || 0), 1e9) }).eq('id', profile!.id), 'Goals saved');
+    await act(supabase.from('profiles').update({ ...row, currency: form.currency, study_from: form.study_from || null, bedtime: form.bedtime || null, work_from: (form.work_to && form.work_from) || null, work_to: (form.work_from && form.work_to) || null, monthly_income: form.monthly_income === '' ? null : Math.min(Math.max(0, +form.monthly_income || 0), 1e9) }).eq('id', profile!.id), 'Goals saved');
   }
 
   async function enable() {
@@ -240,6 +240,12 @@ export default function Settings() {
             <div className="col-span-2"><Field label="Bedtime (apps lock for 7 hours of sleep; empty = off)">
               <input type="time" value={form.bedtime ?? ''} onChange={(e) => setForm({ ...form, bedtime: e.target.value })} className={inputCls} />
             </Field></div>
+            <Field label="Office from (Mon–Fri)">
+              <input type="time" value={form.work_from ?? ''} onChange={(e) => setForm({ ...form, work_from: e.target.value })} className={inputCls} />
+            </Field>
+            <Field label="Office until (no study asked in between)">
+              <input type="time" value={form.work_to ?? ''} onChange={(e) => setForm({ ...form, work_to: e.target.value })} className={inputCls} />
+            </Field>
           </div>
           <button className={btnCls + ' mt-4 w-full'}>Save goals</button>
         </Card>

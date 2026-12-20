@@ -14,6 +14,8 @@ export type Profile = {
   manual_goals: boolean; carbs_goal: number | null; fat_goal: number | null; step_goal: number | null; sleep_goal_min: number;
   study_from: string | null;
   bedtime: string | null;
+  work_from: string | null;
+  work_to: string | null;
 };
 export type Task = { id: string; title: string; area: string; due_at: string | null; remind_at: string | null; done_at: string | null; created_at: string; repeat: Repeat | null };
 export type Repeat = 'daily' | 'weekdays' | 'weekly' | 'monthly';

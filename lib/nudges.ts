@@ -9,6 +9,7 @@ type Day = {
   min: number; weekday: number; slots: Slots; planWritten: boolean; plan: Record<1 | 2, string>; logged: (1 | 2)[];
   steps: number | null; stepGoal: number; eaten: Macros; goal: Macros; kg: number | null; daysSinceWeighIn: number | null; sent: string[];
   studyFrom: number | null; studyDue: string[]; // daily courses with no pass today
+  atWork: boolean;
 };
 
 const toMin = (t: string) => +t.slice(0, 2) * 60 + +t.slice(3, 5);
@@ -30,7 +31,7 @@ export function dueNudges(d: Day): Nudge[] {
     out.push({ kind: 'steps', title: 'Time to move', body: `${n(left)} steps to go: a ${Math.round(left / 100)}-min walk now.`, url: '/fuel' });
   }
   if (over > 0) out.push({ kind: 'over', title: 'Over today’s goal', body: `Over by ${n(over)} kcal.${walk ? ` Walk ${n(walk.steps)} steps (about ${walk.minutes} min).` : ''}`, url: '/fuel' });
-  if (d.studyFrom != null && d.min >= d.studyFrom && d.studyDue.length) {
+  if (d.studyFrom != null && d.min >= d.studyFrom && d.studyDue.length && !d.atWork) {
     const more = d.studyDue.slice(1);
     out.push({ kind: 'study', title: 'Study lock is on', body: `Pass today’s ${d.studyDue[0]} quiz to unlock your apps${more.length ? ` (${more.join(', ')} too)` : ''}.`, url: '/learn' });
   }

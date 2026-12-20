@@ -1,6 +1,6 @@
 import { admin } from '@/lib/push';
 import { hashKey, keyFrom, limited, userForKey } from '@/lib/syncKey';
-import { localClock, lockState, sleepLock, type MealState, type Slots } from '@/lib/schedule';
+import { localClock, lockState, sleepLock, workPhase, type MealState, type Slots } from '@/lib/schedule';
 import { studyLock } from '@/lib/study';
 import { studyFromMin, studyToday } from '@/lib/studyToday';
 
@@ -19,7 +19,7 @@ export async function POST(req: Request) {
     const who = await userForKey(db, key);
     if (!who) return Response.json(OPEN);
 
-    const { data: p, error: pe } = await db.from('profiles').select('time_zone, meal1_from, meal1_to, meal2_from, meal2_to, study_from, bedtime').eq('id', who.id).single();
+    const { data: p, error: pe } = await db.from('profiles').select('time_zone, meal1_from, meal1_to, meal2_from, meal2_to, study_from, bedtime, work_from, work_to').eq('id', who.id).single();
     if (pe || !p) return Response.json(OPEN);
     const now = Date.now(), clock = localClock(p.time_zone, now);
     const sleep = sleepLock(p.bedtime, clock.min);
@@ -34,7 +34,7 @@ export async function POST(req: Request) {
     const l = lockState({ slots: p as Slots, min: clock.min, planWritten, resolved: (meals ?? []) as MealState[] });
     if (l.locked) return Response.json({ ...l, state: 'locked' }); // state: plain text the Shortcut's If can compare
     const from = studyFromMin(p.study_from);
-    if (from == null || clock.min < from) return Response.json(OPEN);
+    if (from == null || clock.min < from || workPhase(p.work_from, p.work_to, clock.weekday, clock.min) === 'at') return Response.json(OPEN); // never lock study at the office
     const study = await studyToday(db, who.id, clock.date);
     if (!study) return Response.json(OPEN);
     const s = studyLock({ min: clock.min, from, due: study.filter((c) => !c.passed) });

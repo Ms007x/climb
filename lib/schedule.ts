@@ -61,6 +61,13 @@ export function nightPhase(bedtime: string | null, min: number): 'day' | 'wind-d
   return toBed <= 60 ? 'wind-down' : 'day';
 }
 
+/** Office hours ('HH:MM', Mon-Fri, weekday 0 = Sun). shortcut: Mon-Fri is fixed; add a days column if the office days ever change. */
+export function workPhase(from: string | null, to: string | null, weekday: number, min: number): 'off' | 'before' | 'at' | 'after' {
+  if (!from || !to || weekday === 0 || weekday === 6) return 'off';
+  const f = +from.slice(0, 2) * 60 + +from.slice(3, 5), t = +to.slice(0, 2) * 60 + +to.slice(3, 5);
+  return min < f ? 'before' : min < t ? 'at' : 'after';
+}
+
 /** A meal fails when its window closes with no log (or he logged it missed). Skipped is his own call, not a fail. */
 export const mealFailed = (s: Slots, n: 1 | 2, min: number, status?: string | null) =>
   status === 'missed' || (status == null && min >= range(s, n)[1]);
