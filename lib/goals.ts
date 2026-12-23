@@ -19,8 +19,9 @@ export function suggestCalories(p: Body): { kcal: number; why: string } | { miss
   return { kcal, why };
 }
 
-export function macroGoals(kcal: number, goalKg: number | null, kg: number | null) {
-  const protein = 1.6 * (goalKg ?? kg ?? 0), fat = (kcal * 0.25) / 9;
+/** `known`: the protein goal to keep while there's no weight to work it out from. */
+export function macroGoals(kcal: number, goalKg: number | null, kg: number | null, known = 0) {
+  const w = goalKg ?? kg, protein = w == null ? known : 1.6 * w, fat = (kcal * 0.25) / 9;
   return { protein: Math.round(protein), fat: Math.round(fat), carbs: Math.max(0, Math.round((kcal - protein * 4 - fat * 9) / 4)) };
 }
 
@@ -40,7 +41,7 @@ export function walkFor(kcal: number, kg: number) {
 type GoalRow = { kcal_goal: number; protein_goal: number; carbs_goal: number | null; fat_goal: number | null; goal_weight_kg: number | null };
 /** Today's targets; carbs and fat fall back to the 25%-fat split until he saves them. */
 export function dayGoal(p: GoalRow, kg: number | null): Macros {
-  const auto = macroGoals(p.kcal_goal, p.goal_weight_kg, kg);
+  const auto = macroGoals(p.kcal_goal, p.goal_weight_kg, kg, p.protein_goal);
   return { kcal: p.kcal_goal, protein: p.protein_goal, carbs: p.carbs_goal ?? auto.carbs, fat: p.fat_goal ?? auto.fat };
 }
 

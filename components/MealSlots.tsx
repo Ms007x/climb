@@ -122,7 +122,7 @@ export function MealSlots({ profile, meals, plans, foods, min }: { profile: Prof
           <b className="text-sm">Extra</b>
           <ul>{extras.map((m) => (
             <li key={m.id} className="flex min-h-11 items-center justify-between gap-2 text-sm">
-              <button onClick={() => openEdit({ meal: m })} aria-label={`Edit extra ${m.note ?? m.items?.[0]?.name ?? ''}`.trim()} className="min-w-0 flex-1 text-left">{hhmm(m.eaten_at)} · {m.items?.map((i) => i.name).join(', ') || m.note || m.kind}{m.kcal ? ` · ${m.kcal} kcal` : ''}</button>
+              <button onClick={() => openEdit({ meal: m })} aria-label={`Edit extra ${m.note ?? m.items?.[0]?.name ?? ''}`.trim()} className="min-h-11 min-w-0 flex-1 text-left [overflow-wrap:anywhere]">{hhmm(m.eaten_at)} · {m.items?.map((i) => i.name).join(', ') || m.note || m.kind}{m.kcal ? ` · ${m.kcal} kcal` : ''}</button>
               <button onClick={() => act(supabase.from('meals').delete().eq('id', m.id), 'Removed', () => supabase.from('meals').insert(m))} className="min-h-11 px-1 text-ink3 underline">Undo</button>
             </li>))}
           </ul>

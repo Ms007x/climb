@@ -33,7 +33,7 @@ function DescribeMeal() {
   return (
     <form onSubmit={go} className="mt-3 flex gap-2">
       <input value={text} maxLength={200} onChange={(e) => setText(e.target.value)} placeholder="Describe it: 2 roti, dal, rice" aria-label="Describe what you ate" className="h-12 min-w-0 flex-1 rounded-2xl border-[1.5px] border-line bg-card px-4 text-granite placeholder:text-ink3" />
-      <button disabled={busy || text.trim().length < 2} className={btnGhost + ' disabled:opacity-50'}>{busy ? 'Guessing…' : 'Log'}</button>
+      <button disabled={busy || text.trim().length < 2} className={btnGhost}>{busy ? 'Guessing…' : 'Log'}</button>
     </form>
   );
 }
@@ -117,7 +117,7 @@ function WeightCard({ profile }: { profile: Profile }) {
           {[o.reached ? 'Goal reached' : o.toGo != null ? `${kgs(o.toGo)} to go` : null,
             pace, o.tooFast ? 'faster than 1% a week' : o.eta ? `goal around ${date(o.eta)}` : null,
             bmi != null ? `BMI ${bmi.toFixed(1)}` : null].filter(Boolean).join(' · ')}
-          {goal == null && <> · <Link href="/settings" className="underline">Set a goal weight</Link></>}
+          {goal == null && <>{(pace || bmi != null) && ' · '}<Link href="/settings" className="underline">Set a goal weight</Link></>}
         </p>
       )}
       <form onSubmit={log} className="mt-3 flex gap-2">
@@ -130,9 +130,6 @@ function WeightCard({ profile }: { profile: Profile }) {
 
 export default function Fuel() {
   const today0 = useToday(); // re-read "today" when the date changes
-  // One save at a time: a double tap must not take the glass count below zero.
-  const busy = useRef(false);
-  const once = async (...a: Parameters<typeof act>) => { if (busy.current) return; busy.current = true; try { await act(...a); } finally { busy.current = false; } };
   const profile = useProfile();
   const since = useMemo(() => addDays(startOfDay(), -29).toISOString(), [today0]);
   // 30 days for the streak and charts, without photos (up to 200 KB each); today's meals, with photos, for the slots.
@@ -144,6 +141,13 @@ export default function Fuel() {
   const weights = useRows<Weight>('weights', { order: 'at' });
   const [, tick] = useState(0);
   useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 60_000); return () => clearInterval(t); }, []); // slots open and close on the minute
+  // One at a time: a second tap before the new count shows would take the day below zero.
+  const taken = useRef<Water[] | null>(null);
+  const takeOne = async () => {
+    if (taken.current === water) return;
+    taken.current = water;
+    if (!(await act(supabase.from('water').insert({ glasses: -1 })))) taken.current = null;
+  };
   if (!profile || !meals || !todayRows || !water || !foods || !plans || !weights) return <Loading />;
 
   const clock = localClock(profile.time_zone);
@@ -187,8 +191,9 @@ export default function Fuel() {
               <path d="M18 4h20v12l8 10v78a4 4 0 0 1-4 4H14a4 4 0 0 1-4-4V26l8-10z" fill="none" stroke="var(--color-granite)" strokeWidth="2" strokeLinejoin="round" />
             </svg>
             <div className="flex flex-1 flex-col gap-2">
-              <button onClick={() => once(supabase.from('water').insert({ glasses: 1 }))} className="press min-h-12 rounded-full bg-water font-bold text-[#141B2D]">Add a glass</button>
-              {glasses > 0 && <button onClick={() => once(supabase.from('water').insert({ glasses: -1 }))} className="min-h-11 text-sm text-ink2 underline">Remove one</button>}
+              <button onClick={() => act(supabase.from('water').insert({ glasses: 1 }))} className="press min-h-12 rounded-full bg-water font-bold text-[#141B2D]">Add a glass</button>
+              {/* Keeps its place at 0, so "Add a glass" doesn't move under a second tap. */}
+              <button onClick={takeOne} className={`min-h-11 text-sm text-ink2 underline ${glasses > 0 ? '' : 'invisible'}`}>Remove one</button>
             </div>
           </div>
         </Card>

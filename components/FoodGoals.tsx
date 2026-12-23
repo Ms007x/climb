@@ -26,7 +26,7 @@ export function FoodGoals({ profile }: { profile: Profile }) {
 
   const s = suggestCalories({ kg, heightCm: profile.height_cm, age: profile.dob ? ageFrom(profile.dob) : null, sex: profile.sex, goalKg: profile.goal_weight_kg, avgSteps: avg });
   const kcal = Math.max(800, Math.min(20000, Math.round(+f.kcal || 0)));
-  const auto = macroGoals(kcal, profile.goal_weight_kg, kg);
+  const auto = macroGoals(kcal, profile.goal_weight_kg, kg, profile.protein_goal);
   const macros = f.manual ? { protein: Math.round(+f.protein || 0), carbs: Math.round(+f.carbs || 0), fat: Math.round(+f.fat || 0) } : auto;
 
   async function save(e: React.FormEvent) {
@@ -54,7 +54,7 @@ export function FoodGoals({ profile }: { profile: Profile }) {
           <div className="col-span-2"><Field label="Calories a day"><input type="number" required min={800} max={20000} inputMode="numeric" value={f.kcal} onChange={(e) => setF({ ...f, kcal: e.target.value })} className={inputCls} /></Field></div>
           {f.manual
             ? (['protein', 'carbs', 'fat'] as const).map((k) => <Field key={k} label={`${k[0].toUpperCase() + k.slice(1)} a day (g)`}><input type="number" required min={0} max={2000} inputMode="numeric" value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} className={inputCls} /></Field>)
-            : <p className="col-span-2 text-[15px] text-ink2">Protein {auto.protein} g · Carbs {auto.carbs} g · Fat {auto.fat} g a day, worked out from your calories and goal weight.</p>}
+            : <p className="col-span-2 text-[15px] text-ink2">Protein {auto.protein} g · Carbs {auto.carbs} g · Fat {auto.fat} g a day, worked out from your calories{profile.goal_weight_kg ?? kg ? ' and weight' : '. Log a weight and protein follows it too'}.</p>}
           <label className="col-span-2 flex min-h-11 items-center gap-3 text-[15px]">
             <input type="checkbox" checked={f.manual} onChange={(e) => setF({ ...f, manual: e.target.checked, ...(e.target.checked && { protein: String(auto.protein), carbs: String(auto.carbs), fat: String(auto.fat) }) })} className="size-5" />
             Set protein, carbs and fat myself

@@ -49,7 +49,9 @@ export function Headlamp() {
     const t = setInterval(tick, 60_000);
     const wake = () => document.visibilityState === 'visible' && tick();
     document.addEventListener('visibilitychange', wake);
-    return () => { clearInterval(t); document.removeEventListener('visibilitychange', wake); };
+    const head = new MutationObserver(() => applyDaylight(isNight())); // each new page brings its own daytime theme colour
+    head.observe(document.head, { childList: true });
+    return () => { head.disconnect(); clearInterval(t); document.removeEventListener('visibilitychange', wake); };
   }, []);
 
   const aim = (el: Element | null, speak = true) => {
@@ -76,12 +78,14 @@ export function Headlamp() {
   // Pages re-render with fresh data: keep following the lamp target (or its replacement).
   useEffect(() => {
     const main = document.querySelector('main'); if (!main) return;
-    const mo = new MutationObserver(() => {
+    const mo = new MutationObserver((changes) => {
       readPose();
       const el = target.current;
-      if (el && el.isConnected) {
+      // The lamp moved off what it was on (another day picked on Plan): follow it.
+      const moved = el && !el.hasAttribute('data-lamp') && changes.some((c) => c.target === el && c.attributeName === 'data-lamp');
+      if (el && el.isConnected && !moved) {
         const s = (el as HTMLElement).dataset.say ?? ''; setSay((x) => (x === s ? x : s));
-      } else if (el) { const next = shown('main [data-lamp]'); aim(next); if (!next) setSay(''); }
+      } else { const next = shown('main [data-lamp]'); if (next || el) aim(next); if (!next && el) setSay(''); }
     });
     mo.observe(main, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-say', 'data-lamp', 'data-pose'] });
     return () => mo.disconnect();
@@ -127,7 +131,7 @@ export function Headlamp() {
       <canvas ref={snow} className="pointer-events-none fixed inset-0 -z-10 h-full w-full" aria-hidden="true" />
       <div className={`pointer-events-none fixed left-4 right-24 bottom-[calc(84px+env(safe-area-inset-bottom))] z-30 flex items-end gap-2.5 md:left-60 md:bottom-6 ${quiet ? 'invisible' : ''}`}>
         <Coach pose={pose} moving={moving} talk={talk} hop={hop} />
-        {say && <p key={say} aria-live="polite" className="lamp-say mb-1 line-clamp-3 rounded-2xl rounded-bl-sm bg-bubble/92 px-3 py-2 text-[15px] leading-snug text-lamp shadow-sm ring-1 ring-lamp/15 backdrop-blur-sm">{say}</p>}
+        {say && <p key={say} aria-live="polite" className="lamp-say mb-1 rounded-2xl rounded-bl-sm bg-bubble/92 px-3 py-2 text-[15px] leading-snug text-lamp shadow-sm ring-1 ring-lamp/15 backdrop-blur-sm"><span className="line-clamp-3">{say}</span></p>}
       </div>
     </div>
   );

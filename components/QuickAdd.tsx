@@ -1,4 +1,5 @@
 'use client';
+import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { KINDS, guess, parse, type Kind } from '@/lib/parse';
 import { act, supabase, useRows, type Course, type Goal } from '@/lib/db';
@@ -32,6 +33,8 @@ const DONE: Record<Kind, string> = { Task: 'Task added', Block: 'Block added', S
 export function QuickAddHost() {
   const [open, setOpen] = useState(false);
   const [preset, setPreset] = useState<{ kind?: Kind; day?: Date; kinds?: Kind[] }>({});
+  const path = usePathname();
+  useEffect(() => setOpen(false), [path]); // going back closes the sheet with its screen
   useEffect(() => {
     const h = (e: Event) => { setPreset((e as CustomEvent).detail); setOpen(true); };
     window.addEventListener(OPEN, h);
@@ -67,7 +70,7 @@ function Add({ preset, day, kinds, onClose }: { preset: Kind | null; day?: Date;
   return (
     <Sheet title="Add something" onClose={onClose} onSubmit={save}>
         <label htmlFor="qa-in" className="mt-4 block text-[15px] text-ink2">Type it the way you’d say it</label>
-        <input id="qa-in" ref={input} value={text} onChange={(e) => { setText(e.target.value); if (!preset && !e.target.value) setPicked(null); }} autoComplete="off"
+        <input id="qa-in" ref={input} value={text} maxLength={500} onChange={(e) => { setText(e.target.value); if (!preset && !e.target.value) setPicked(null); }} autoComplete="off"
           placeholder={PLACEHOLDER[kinds.length === KINDS.length ? 'all' : kinds[0]]}
           className="mt-2 h-14 w-full rounded-2xl border-2 border-granite bg-card px-4 text-[17px]" />
         <div role="group" aria-label="What is it?" className="mt-3.5 grid grid-cols-4 gap-1.5">
@@ -79,7 +82,7 @@ function Add({ preset, day, kinds, onClose }: { preset: Kind | null; day?: Date;
         <div aria-live="polite" className="mt-3.5 rounded-[18px] bg-card px-4 py-1">
           {p.fields.map(([k, v]) => (
             <div key={k} className="flex min-h-[46px] items-center justify-between gap-4 border-b border-sky last:border-0">
-              <span className="text-ink2">{k}</span><b className="text-right">{v}</b>
+              <span className="text-ink2">{k}</span><b className="line-clamp-2 min-w-0 text-right [overflow-wrap:anywhere]">{v}</b>
             </div>
           ))}
         </div>

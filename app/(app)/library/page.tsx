@@ -1,7 +1,8 @@
 'use client';
 import { openEdit } from '@/components/Edit';
 import { useState } from 'react';
-import { act, supabase, useRows, type Course, type Resource } from '@/lib/db';
+import { webLink } from '@/lib/parse';
+import { act, supabase, toast, useRows, type Course, type Resource } from '@/lib/db';
 import { Chips, Empty, Field, Loading, PageHead, btnCls, inputCls } from '@/components/ui';
 
 const TYPES = ['All', 'Video', 'Article', 'Notes', 'Code'] as const;
@@ -31,8 +32,8 @@ export default function Library() {
 
   async function add(e: React.FormEvent) {
     e.preventDefault();
-    let url = form.url.trim();
-    if (url && !/^https?:\/\//i.test(url)) url = 'https://' + url;
+    const url = form.url.trim() && webLink(form.url);
+    if (url === null) return toast('That doesn’t look like a link.');
     const ok = await act(supabase.from('resources').insert({
       title: form.title.trim(), url: url || null, kind: form.kind, course_id: form.course_id || null, camp: form.course_id && form.camp ? +form.camp : null, // a camp only means something inside a course
     }), 'Saved to Library');
@@ -60,7 +61,7 @@ export default function Library() {
               </select>
             </Field>
           </div>
-          {form.course_id && <Field label="Camp (optional)"><input type="number" min={1} inputMode="numeric" value={form.camp} onChange={(e) => setForm({ ...form, camp: e.target.value })} className={inputCls} /></Field>}
+          {form.course_id && <Field label="Camp (optional)"><input type="number" min={1} max={50} inputMode="numeric" value={form.camp} onChange={(e) => setForm({ ...form, camp: e.target.value })} className={inputCls} /></Field>}
           <button className={btnCls} disabled={!form.title.trim()}>Save</button>
         </form>
       )}
@@ -77,12 +78,12 @@ export default function Library() {
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--color-granite)" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={ICON[r.kind]} /></svg>
               </span>
               <div className="min-w-0 flex-1 py-2">
-                {r.url ? <a href={r.url} target="_blank" rel="noreferrer" className={`block truncate font-bold ${r.done ? 'text-ink3' : ''}`}>{r.title}</a> : <b className={`block truncate ${r.done ? 'text-ink3' : ''}`}>{r.title}</b>}
+                {r.url ? <a href={r.url} target="_blank" rel="noreferrer" className={`-my-2 block truncate py-2 font-bold ${r.done ? 'text-ink3' : ''}`}>{r.title}</a> : <b className={`block truncate ${r.done ? 'text-ink3' : ''}`}>{r.title}</b>}
                 <span className="block truncate text-[13px] text-ink3">{[name(r.course_id), name(r.course_id) && r.camp && `camp ${r.camp}`, r.url && host(r.url)].filter(Boolean).join(', ') || r.kind}</span>
               </div>
               <button onClick={() => act(supabase.from('resources').update({ done: !r.done }).eq('id', r.id))} aria-pressed={r.done} aria-label={`${r.done ? 'Mark as to do' : 'Mark as done'}: ${r.title}`}
                 className={`press min-h-11 flex-none rounded-full border-[1.5px] px-3.5 text-[13px] font-bold ${r.done ? 'border-granite bg-granite text-snow' : 'border-line'}`}>{r.done ? 'Done' : 'To do'}</button>
-              <button onClick={() => openEdit({ resource: r })} aria-label={`Edit ${r.title}`} className="min-h-11 flex-none px-1 text-sm text-ink3 underline">Edit</button>
+              <button onClick={() => openEdit({ resource: r })} aria-label={`Edit ${r.title}`} className="min-h-11 flex-none px-2.5 text-sm text-ink3 underline">Edit</button>
             </li>
           ))}
         </ul>

@@ -1,6 +1,6 @@
 'use client';
 import { useMemo, useState } from 'react';
-import { act, supabase, useRows, type Block, type Task } from '@/lib/db';
+import { act, supabase, useRows, useToday, type Block, type Task } from '@/lib/db';
 import { addDays, dayIndex, hhmm, sameDay, startOfWeek } from '@/lib/time';
 import { Peaks } from '@/components/charts';
 import { Card, Empty, Loading, PageHead, Switch, btnGhost } from '@/components/ui';
@@ -11,7 +11,8 @@ import { blockSay, taskSay } from '@/lib/say';
 export default function Plan() {
   const [week, setWeek] = useState(0);
   const [day, setDay] = useState(() => (new Date().getDay() + 6) % 7);
-  const from = useMemo(() => addDays(startOfWeek(), week * 7), [week]);
+  const today = useToday(); // re-read "today" when the date changes
+  const from = useMemo(() => addDays(startOfWeek(), week * 7), [week, today]);
   const blocks = useRows<Block>('blocks', { since: from.toISOString(), sinceCol: 'starts_at', order: 'starts_at' });
   const tasks = useRows<Task>('tasks');
   if (!blocks || !tasks) return <Loading />;
@@ -27,9 +28,11 @@ export default function Plan() {
   // Lamp: on the selected day, the first thing not yet over.
   const lampAt = items.findIndex((x) => new Date(x.b ? x.b.ends_at : x.at) >= now && !x.t?.done_at);
 
+  const total = hours.reduce((a, b) => a + b, 0).toFixed(1).replace('.0', '');
+
   return (
     <div className="mx-auto max-w-2xl">
-      <PageHead title="Plan" sub={`${hours.reduce((a, b) => a + b, 0).toFixed(1).replace('.0', '')} hours blocked this week`} />
+      <PageHead title="Plan" sub={`${total} ${total === '1' ? 'hour' : 'hours'} blocked this week`} />
       <Switch items={[['Schedule', '/plan'], ['Tasks', '/tasks']]} current="Schedule" />
 
       <Card className="mt-4" label="Week">
@@ -47,7 +50,7 @@ export default function Plan() {
 
       <div className="mt-5 flex items-center justify-between">
         <h2 className="sign text-3xl">{sameDay(sel, now) ? 'Today' : sel.toLocaleDateString('en-US', { weekday: 'long', day: 'numeric', month: 'short' })}</h2>
-        <button onClick={() => openQuickAdd('Block', sel)} data-lamp={lampAt < 0 ? '' : undefined} data-say={items.length ? 'Nothing left on this day. Add a block for later?' : 'Nothing planned. Block an hour for what matters.'} className={btnGhost}>Add block</button>
+        <button onClick={() => openQuickAdd('Block', sel)} data-lamp={lampAt < 0 ? '' : undefined} data-say={lampAt >= 0 ? 'Room for one more on this day?' : items.length ? 'Nothing left on this day. Add a block for later?' : 'Nothing planned. Block an hour for what matters.'} className={btnGhost}>Add block</button>
       </div>
       {items.length === 0 ? <Empty>Nothing planned. Try “deep work 9-11” in Add.</Empty> : (
         <ol className="mt-2 border-l-2 border-sky pl-4">

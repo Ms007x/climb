@@ -2,17 +2,18 @@ import { summary, userDb } from '@/lib/coach';
 import { dayFacts } from '@/lib/ai-facts';
 import { admin } from '@/lib/push';
 import { studyLines } from '@/lib/studyToday';
-import { cutRepeat, HEAD, TRAINER } from '@/lib/trainer';
-import { PROVIDERS, rest, resting, type Attempt } from '@/lib/ai';
+import { TRAINER } from '@/lib/trainer';
+import { PROVIDERS } from '@/lib/ai';
+import { agentStream, type Msg } from '@/lib/harness';
+import { calendar, coachTools, memory, TOOLS } from '@/lib/coachTools';
+import { checkReply, isLow, polish } from '@/lib/coachCheck';
 
-// The money coach: answers questions about saving and investing, grounded in the signed-in user's own numbers.
+// The coach: starts from the signed-in user's numbers for today, and looks up or saves the rest with tools (lib/coachTools).
 // Data is read with the user's own token, so row-level security limits it to their rows.
 // Free only: OpenAI-compatible chat APIs tried in order, so when one hits its free limit the next answers.
-// Chat tries Gemini first: in the trainer eval it read the facts and the clock best. The rest keep PROVIDERS' order.
-const CHAT = [...PROVIDERS].sort((a, b) => Number(b.name === 'Gemini') - Number(a.name === 'Gemini'));
-
-// What the next provider is told when the previous one stopped mid-answer.
-const HANDOFF = 'Your reply above was cut off part-way. Continue it from exactly where it stops: no repeating, no greeting, and don’t mention the interruption.';
+// Chat tries Gemini first: in the trainer eval it read the facts and the clock best. NVIDIA goes last: it skips its tools most often.
+const rank = (name: string) => (name === 'Gemini' ? 0 : name === 'NVIDIA' ? 2 : 1);
+const CHAT = [...PROVIDERS].sort((a, b) => rank(a.name) - rank(b.name));
 
 const SYSTEM = TRAINER + `
 
@@ -26,12 +27,26 @@ What good help looks like:
 - Say once, briefly, in the first reply that touches investing, that this is general guidance and not personal financial advice, and that for big decisions a registered adviser can help. Don't repeat it every message.
 - If monthly income is not set, say what you can from spending alone and suggest adding income in Settings for sharper advice.
 
+Your tools:
+- The facts below cover today and this month's money. For anything else (past days, trends, later tasks, single expenses, foods, courses) look it up before you answer. Never guess a number and never say you can't see it without trying.
+- Save something only when they ask for it. If the day or the amount is unclear, ask one short question instead. Take dates from the Dates line.
+- Say something is saved only after the tool says "Saved" or "Remembered". If it returns an error, say plainly that it wasn't saved and why.
+- When they share a lasting fact about themselves (an injury, an exam date, a food they hate), remember it. Use what you remember without announcing it.
+- To change a task's time use change_task, never a second task. Task reminders ring on their phone at the task's time when notifications are on in Settings.
+- You can't tick tasks, log meals or study, edit or delete expenses, or change goals, budgets, locks or bedtime. If they ask, say so and send them to the app. No favours.
+- Don't mention tools or lookups. Just answer.
+
 How to write:
 - Under 80 words unless they ask for a plan or detail.
 - Plain text. Use "- " bullets for lists. No headings, tables, bold or other markdown.
 - Use their currency symbol for all amounts.`;
 
-type Msg = { role: 'user' | 'assistant'; content: string };
+// Goes last, after the facts: the smaller free models follow what they read last.
+const LAST = `
+
+Before you answer:
+- If their last message says they are tired, sick, injured, sad or stressed: be kind, in two to four sentences, with no numbers, targets, roast or Telugu. If it's a lasting injury or illness, remember it first. If they also ask for something, answer that too, honestly: a kind no is still a no.
+- Otherwise answer only what they asked. Bring up another part of their day only if they asked how they are doing.`;
 
 function bad(msg: string, status = 400) { return new Response(msg, { status }); }
 
@@ -57,7 +72,7 @@ export async function POST(req: Request) {
   if (limited(user.user.id)) return bad('That’s a lot of questions at once. Give it a minute.', 429);
 
   // Validate the conversation: alternating turns, starting and ending with the user, sensible sizes.
-  let body: { messages?: Msg[]; tzOffset?: number };
+  let body: { messages?: (Msg & { did?: unknown })[]; tzOffset?: number };
   const raw = await req.text().catch(() => '');
   if (raw.length > 150_000) return bad('Conversation too long', 413);
   try { body = JSON.parse(raw); } catch { return bad('Bad request'); }
@@ -69,94 +84,23 @@ export async function POST(req: Request) {
   if (messages.at(-1)!.role !== 'user') return bad('Bad conversation');
   const tz = Number.isFinite(body.tzOffset) && Math.abs(body.tzOffset!) <= 840 ? body.tzOffset! : 0;
 
-  const [money, today] = await Promise.all([summary(db, tz), studyLines(admin(), user.user.id).then((s) => dayFacts(db, tz, s)).catch(() => null)]);
+  const [money, today, known, profile] = await Promise.all([
+    summary(db, tz), studyLines(admin(), user.user.id).then((s) => dayFacts(db, tz, s)).catch(() => null),
+    memory(db).catch(() => ''), db.from('profiles').select('currency').single(), // no memory is better than no answer
+  ]);
   if (!money) return bad('Couldn’t read your numbers. Try again.', 502);
-  const facts = money + '\n\nToday so far:\n' + (today ?? 'Nothing logged today yet.');
+  const question = messages.at(-1)!.content;
+  // What earlier replies in this chat really saved, so "make it 8pm" or "is that saved?" isn't answered from their wording.
+  const did = messages.flatMap((m) => (m.role === 'assistant' && Array.isArray(m.did) ? m.did : [])).filter((d): d is string => typeof d === 'string').slice(-20).map((d) => d.slice(0, 300));
+  const chat = (did.length ? '\n\nDone earlier in this chat, already saved unless it says they undid it:\n' + did.map((d) => '- ' + d).join('\n') : '')
+    + (isLow(messages) ? '\n\nThey have told you in this chat that they are having a hard time. Stay soft: no roast, no scolding, no Telugu phrases.' : '');
+  const facts = money + '\n\nToday so far:\n' + (today ?? 'Nothing logged today yet.') + '\n' + calendar(tz) + known + chat + LAST;
 
   const headers = { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' };
   const clean = messages.map(({ role, content }) => ({ role, content })); // only what the APIs accept
-  return new Response(freeStream(SYSTEM + '\n\n' + facts, clean, (attempts, answeredBy) =>
-    db.from('coach_runs').insert({ attempts, answered_by: answeredBy }).then(({ error }) => { if (error) console.error('coach log failed', error.message); })), { headers });
-}
-
-// Marks the end of the reply text; after it comes a JSON line saying which AI answered (the app shows it, never as text).
-const META = '\u001e';
-
-/**
- * Streams the reply from the first provider that accepts the request. If one fails before answering, the next
- * tries; if one stops part-way, the next is handed what was said so far and continues it. Every try is logged.
- */
-function freeStream(system: string, messages: Msg[], log: (a: Attempt[], answeredBy: string | null) => unknown) {
-  const ac = new AbortController(), enc = new TextEncoder();
-  return new ReadableStream({
-    async start(ctrl) {
-      const say = (t: string) => ctrl.enqueue(enc.encode(t));
-      const attempts: Attempt[] = [];
-      let out = '', shown = 0, answeredBy: string | null = null, lastStatus = 0;
-      // Sends what's safe to show. Holds back the last HEAD chars until `all`, so a reply that starts over is cut before it shows.
-      const flush = (all: boolean) => { const upto = all ? out.length : out.length - HEAD; if (upto > shown) { say(out.slice(shown, upto)); shown = upto; } };
-      for (const p of CHAT) {
-        if ((resting.get(p.name) ?? 0) > Date.now()) { attempts.push({ provider: p.name, model: p.model, ok: false, reason: 'resting after a limit', chars: 0, ms: 0 }); continue; }
-        const t0 = Date.now(), handoff = out.length > 0, before = out.length;
-        const convo = handoff ? [...messages, { role: 'assistant', content: out }, { role: 'user', content: HANDOFF }] : messages;
-        const a: Attempt = { provider: p.name, model: p.model, ok: false, chars: 0, ms: 0, ...(handoff && { handoff }) };
-        attempts.push(a);
-        // A free model can sit in a queue for minutes: give up on it if no words come within 20 s, and the next one answers.
-        const stall = new AbortController(), timer = setTimeout(() => stall.abort(), 20_000);
-        try {
-          const res = await fetch(p.url + '/chat/completions', {
-            method: 'POST', signal: AbortSignal.any([ac.signal, stall.signal]),
-            headers: { Authorization: 'Bearer ' + p.key, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ model: p.model, ...(p.models && { models: p.models }), ...p.lean, stream: true, ...(p.name !== 'Mistral' && { stream_options: { include_usage: true } }), max_tokens: 4000, messages: [{ role: 'system', content: system }, ...convo] }),
-          });
-          a.status = lastStatus = res.status;
-          if (!res.ok || !res.body) {
-            a.reason = (await res.text().catch(() => '')).slice(0, 200) || 'no reply';
-            rest(p, res); // out of quota or key refused: skip it for a while
-            continue;
-          }
-          const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
-          let buf = '', finished = false, repeated = false;
-          for (;;) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            const lines = (buf + value).split('\n');
-            buf = lines.pop()!;
-            for (const l of lines) {
-              if (l === 'data: [DONE]') { finished = true; continue; }
-              if (!l.startsWith('data: ')) continue;
-              try {
-                const j = JSON.parse(l.slice(6)), c = j.choices?.[0];
-                if (j.usage?.total_tokens) a.tokens = j.usage.total_tokens; // the last chunk reports the request's tokens
-                if (c?.delta?.content) {
-                  clearTimeout(timer);
-                  out += c.delta.content;
-                  const cut = cutRepeat(out);
-                  if (cut !== out) { out = cut; repeated = true; } else flush(false);
-                }
-                if (c?.finish_reason) finished = true;
-              } catch { /* keep-alive or partial line */ }
-            }
-            if (repeated) { finished = true; reader.cancel().catch(() => {}); break; }
-          }
-          a.chars = out.length - before;
-          if (finished) { a.ok = true; answeredBy = p.name; break; }
-          a.reason = 'stream ended early'; // cut off: the next provider continues from `out`
-        } catch (err) {
-          if (ac.signal.aborted) { a.reason = 'reader left'; break; }
-          a.chars = out.length - before; a.reason = stall.signal.aborted ? 'no reply in 20 s' : 'connection dropped';
-        } finally { clearTimeout(timer); a.ms = Date.now() - t0; if (!ac.signal.aborted) flush(true); }
-      }
-      if (!answeredBy && !ac.signal.aborted) {
-        console.error('coach: every provider failed', attempts);
-        if (!out) say(`The coach couldn’t answer: ${lastStatus === 429 ? 'the free limits are used up for now, try again in a minute' : lastStatus === 401 ? 'the API key was rejected' : 'no AI service is reachable right now'}.`);
-        else say('\n\n(The answer was cut off. Ask again to finish it.)');
-      }
-      // Which AI answered, and any switch on the way, for the app to show under the reply.
-      const switched = attempts.filter((x) => !x.ok && x.reason !== 'resting after a limit').map((x) => x.provider);
-      if (!ac.signal.aborted) { say(META + JSON.stringify({ by: answeredBy, switched })); ctrl.close(); }
-      await log(attempts, answeredBy);
-    },
-    cancel() { ac.abort(); },
-  });
+  return new Response(agentStream({
+    providers: CHAT, system: SYSTEM + '\n\n' + facts, messages: clean, tools: TOOLS, run: coachTools(db, tz, profile.data?.currency ?? '', question),
+    check: (reply, { used, did, results }) => checkReply(question, reply, { used, did, source: facts + results }), polish: (reply) => polish(reply, clean),
+    log: (attempts, answeredBy) => db.from('coach_runs').insert({ attempts, answered_by: answeredBy }).then(({ error }) => { if (error) console.error('coach log failed', error.message); }),
+  }), { headers });
 }

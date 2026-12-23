@@ -31,6 +31,8 @@ export function money(n: number, cur = '₹') {
   return (n < 0 ? '−' : '') + cur + v.replace('-', '');
 }
 
+/** When something happened: like dueLabel, but the past isn't late. */
+export const doneLabel = (iso: string) => dueLabel(iso).replace(', overdue', '');
 export function dueLabel(iso: string | null) {
   if (!iso) return 'No date';
   const d = new Date(iso), i = dayIndex(d, new Date());

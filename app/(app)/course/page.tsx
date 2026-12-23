@@ -2,10 +2,11 @@
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
-import { act, restoreLesson, supabase, toast, useRows, type Course, type Lesson, type Resource } from '@/lib/db';
+import { act, deleteLesson, supabase, toast, useRows, type Course, type Lesson, type Resource } from '@/lib/db';
 import { Card, Empty, Loading, PageHead, Tick, btnCls, btnGhost, inputCls } from '@/components/ui';
 import { ClimberHead } from '@/components/Climber';
 import { openEdit } from '@/components/Edit';
+import { webLink } from '@/lib/parse';
 import { StudyCard, useStudyStatus } from '@/components/Study';
 
 export default function CoursePath() {
@@ -28,8 +29,8 @@ export default function CoursePath() {
   const current = Array.from({ length: camps }, (_, i) => i + 1).find((c) => !campDone(c)) ?? camps;
   const camp = picked && picked <= camps ? picked : current; // a picked camp can vanish when its last lesson moves
   const inCamp = ls.filter((l) => l.camp === camp);
-  // This camp's links, then the ones for the whole course (no camp).
-  const pack = resources.filter((r) => r.course_id === id && (r.camp === camp || r.camp == null)).sort((a, b) => (a.camp == null ? 1 : 0) - (b.camp == null ? 1 : 0));
+  // This camp's links, then the ones for the whole course (no camp). One saved to a camp that doesn't exist (yet) shows everywhere, so it isn't lost.
+  const pack = resources.filter((r) => r.course_id === id && (r.camp === camp || r.camp == null || r.camp > camps)).sort((a, b) => (a.camp == null ? 1 : 0) - (b.camp == null ? 1 : 0));
   const done = ls.filter((l) => l.done).length;
   const nextLesson = inCamp.find((l) => !l.done);
 
@@ -45,10 +46,9 @@ export default function CoursePath() {
     () => supabase.from('courses').update({ camps: course!.camps }).eq('id', id));
   async function addLink(e: React.FormEvent) {
     e.preventDefault();
-    let url = link.url.trim();
-    if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
-    let host = url;
-    try { host = new URL(url).hostname.replace(/^www\./, ''); } catch { return toast('That doesn’t look like a link.'); }
+    const url = webLink(link.url);
+    if (!url) return toast('That doesn’t look like a link.');
+    const host = new URL(url).hostname.replace(/^www\./, '');
     const kind = /youtube|youtu\.be|vimeo/i.test(host) ? 'Video' : /github|gitlab|codepen|replit/i.test(host) ? 'Code' : 'Article';
     if (await act(supabase.from('resources').insert({ title: link.title.trim() || host, url, kind, course_id: id, camp }), 'Link added')) setLink({ url: '', title: '' });
   }
@@ -56,17 +56,16 @@ export default function CoursePath() {
     if (!confirm(`Delete ${course!.title} and its lessons? Study minutes stay.`)) return;
     // Remember what the delete takes with it (lessons) or unlinks (sessions, resources), so Undo can put it all back.
     const c = course!, kept = ls, res = resources!.filter((r) => r.course_id === id).map((r) => r.id);
-    const ses = ((await supabase.from('study_sessions').select('id').eq('course_id', id)).data ?? []).map((x) => x.id);
-    const undo = async () => {
-      // The course comes back with its daily plan off until its lessons are in: hand-ticked lessons would be refused otherwise.
-      const steps = [supabase.from('courses').insert({ ...c, per_day: 0 }), kept.length && supabase.from('lessons').insert(kept),
-        c.per_day > 0 && supabase.from('courses').update({ per_day: c.per_day }).eq('id', c.id),
-        res.length && supabase.from('resources').update({ course_id: c.id }).in('id', res),
-        ses.length && supabase.from('study_sessions').update({ course_id: c.id }).in('id', ses)];
-      for (const q of steps) if (q) { const { error } = await q; if (error) return { error }; }
-      return { error: null };
+    const ses = !navigator.onLine ? [] : ((await supabase.from('study_sessions').select('id').eq('course_id', id)).data ?? []).map((x) => x.id);
+    // The course comes back with its daily plan off until its lessons are in: hand-ticked lessons would be refused otherwise.
+    const rest = async () => {
+      const steps = [() => kept.length && supabase.from('lessons').insert(kept),
+        () => c.per_day > 0 && supabase.from('courses').update({ per_day: c.per_day }).eq('id', c.id),
+        () => res.length && supabase.from('resources').update({ course_id: c.id }).in('id', res),
+        () => ses.length && supabase.from('study_sessions').update({ course_id: c.id }).in('id', ses)];
+      for (const step of steps) { const q = step(); if (q && !(await act(q))) return; }
     };
-    if (await act(supabase.from('courses').delete().eq('id', id), 'Course deleted', () => undo())) router.replace('/learn');
+    if (await act(supabase.from('courses').delete().eq('id', id), 'Course deleted', () => supabase.from('courses').insert({ ...c, per_day: 0 }), rest)) router.replace('/learn');
   }
 
   return (
@@ -74,7 +73,7 @@ export default function CoursePath() {
       <PageHead back="/learn" title={course.title} sub={`${done} of ${ls.length} lessons. Camp ${current} of ${camps}.`}
         right={<button onClick={() => openEdit({ course })} className={btnGhost + ' !min-h-11 flex-none !px-4 text-sm'}>Rename</button>} />
       <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-        <svg viewBox={`0 0 330 ${H}`} role="group" aria-label="Camps on this course" className="block w-full rounded-3xl bg-sky">
+        <svg viewBox={`0 -24 330 ${H + 32}`} role="group" aria-label="Camps on this course" className="block w-full rounded-3xl bg-sky">
           {pts.slice(1).map((p, i) => (
             <path key={i} d={`M${pts[i].x} ${pts[i].y} L${p.x} ${p.y}`} stroke={i + 1 < current ? 'var(--color-granite)' : 'var(--color-ridge)'} strokeWidth="3" strokeDasharray={i + 1 < current ? undefined : '2 7'} strokeLinecap="round" />
           ))}
@@ -106,7 +105,7 @@ export default function CoursePath() {
                     className="flex items-center gap-1 border-b border-sky last:border-0">
                     <Tick done={l.done} label={`${l.done ? 'Mark not done' : 'Mark done'}: ${l.title}`} onClick={() => (course.per_day > 0 && !l.done ? toast('Lessons on a daily plan finish by passing the quiz.') : act(supabase.from('lessons').update({ done: !l.done }).eq('id', l.id)))} />
                     <button onClick={() => openEdit({ lesson: l, camps })} aria-label={`Edit ${l.title}`} className={`min-h-11 min-w-0 flex-1 text-left ${l.done ? 'text-ink3 line-through' : ''}`}>{l.title}</button>
-                    <button onClick={() => act(supabase.from('lessons').delete().eq('id', l.id), 'Lesson deleted', () => restoreLesson(l))} aria-label={`Delete ${l.title}`} className="min-h-11 px-2 text-sm text-ink3 underline">Delete</button>
+                    <button onClick={() => deleteLesson(l)} aria-label={`Delete ${l.title}`} className="min-h-11 px-2 text-sm text-ink3 underline">Delete</button>
                   </li>
                 ))}
               </ul>
@@ -119,11 +118,11 @@ export default function CoursePath() {
           </Card>
 
           <Card className="mt-3" label="Links for this course">
-            <div className="flex items-center justify-between"><b>Links</b><Link href="/library" className="text-sm font-bold underline">Library</Link></div>
+            <div className="flex items-center justify-between"><b>Links</b><Link href="/library" className="inline-flex min-h-11 items-center text-sm font-bold underline">Library</Link></div>
             {pack.length === 0 ? <p className="mt-2 text-sm text-ink2">No links yet. Paste a video, article or repo below.</p> : (
               <ul className="mt-1">{pack.map((r) => (
                 <li key={r.id} className="flex min-h-11 items-center gap-2 border-b border-sky last:border-0">
-                  {r.url ? <a href={r.url} target="_blank" rel="noreferrer" className="min-w-0 flex-1 truncate font-bold underline">{r.title}</a> : <span className="min-w-0 flex-1 truncate">{r.title}</span>}
+                  {r.url ? <a href={r.url} target="_blank" rel="noreferrer" className="min-w-0 flex-1 truncate py-2.5 font-bold underline">{r.title}</a> : <span className="min-w-0 flex-1 truncate">{r.title}</span>}
                   <span className="flex-none text-sm text-ink2">{r.camp == null ? 'Whole course' : r.kind}{r.done ? ', done' : ''}</span>
                   <button onClick={() => act(supabase.from('resources').delete().eq('id', r.id), 'Link removed', () => supabase.from('resources').insert(r))} aria-label={`Remove ${r.title}`} className="min-h-11 flex-none px-1 text-sm text-ink3 underline">Remove</button>
                 </li>))}</ul>

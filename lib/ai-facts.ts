@@ -17,6 +17,11 @@ export function localDays(tz: number, now = Date.now()) {
   return { midnight, monday, today: date(midnight), lastMonday: date(monday - 7 * DAY), date };
 }
 
+/** The first few names, and how many more there are: a cut list must never read as the whole list. */
+const some = (names: string[], n = 8) => names.slice(0, n).join('; ') + (names.length > n ? `; and ${names.length - n} more` : '');
+/** Skipped and missed meals are rows too, but nothing was eaten. */
+const ate = (x: { status: string | null }) => x.status !== 'skipped' && x.status !== 'missed';
+
 const sum = <T>(rows: T[], f: (r: T) => number) => rows.reduce((a, r) => a + f(r), 0);
 
 const HEALTH_PROFILE = 'time_zone,meal1_from,meal1_to,meal2_from,meal2_to,kcal_goal,protein_goal,carbs_goal,fat_goal,goal_weight_kg,step_goal,sleep_goal_min,bedtime,work_from,work_to';
@@ -95,38 +100,38 @@ export async function dayFacts(db: Db, tz: number, study: string[] = []) {
   const monthStart = (() => { const d = new Date(midnight - tz * 6e4); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) + tz * 6e4; })();
   const [p, t, b, s, e, bu, m, w, kg, hd] = await Promise.all([
     db.from('profiles').select('full_name,currency,daily_goal_min,kcal_goal,water_goal,goal_weight_kg,bedtime').single(),
-    db.from('tasks').select('title,due_at').is('done_at', null).lt('due_at', iso(midnight + DAY)).order('due_at').limit(8),
-    db.from('blocks').select('title,starts_at').gte('starts_at', iso(midnight)).lt('starts_at', iso(midnight + DAY)).order('starts_at').limit(6),
+    db.from('tasks').select('title,due_at').is('done_at', null).lt('due_at', iso(midnight + DAY)).order('due_at').limit(500),
+    db.from('blocks').select('title,starts_at').gte('starts_at', iso(midnight)).lt('starts_at', iso(midnight + DAY)).order('starts_at').limit(50),
     db.from('study_sessions').select('minutes,started_at').gte('started_at', iso(midnight - DAY)),
     db.from('expenses').select('amount').gte('spent_at', iso(monthStart)),
     db.from('budgets').select('monthly'),
-    db.from('meals').select('healthy,kcal').gte('eaten_at', iso(midnight - DAY)).lt('eaten_at', iso(midnight)),
+    db.from('meals').select('healthy,kcal,status').gte('eaten_at', iso(midnight - DAY)).lt('eaten_at', iso(midnight)),
     db.from('water').select('glasses').gte('logged_at', iso(midnight - DAY)).lt('logged_at', iso(midnight)),
     db.from('weights').select('kg').order('at', { ascending: false }).limit(1),
     db.from('health_days').select('steps,sleep_min').order('day', { ascending: false }).limit(1),
   ]);
   if ([p, t, b, s, e, bu, m, w, kg, hd].some((r) => r.error)) return null;
   const health = [...await healthLines(db), ...study];
-  const pr = p.data!;
+  const pr = p.data!, food = m.data!.filter(ate);
   const overdue = t.data!.filter((x) => new Date(x.due_at).getTime() < midnight), dueToday = t.data!.filter((x) => new Date(x.due_at).getTime() >= midnight);
   const yesterdayMin = sum(s.data!.filter((x) => new Date(x.started_at).getTime() < midnight), (x) => x.minutes);
   const spent = sum(e.data!, (x) => +x.amount), budget = sum(bu.data!, (x) => +x.monthly);
-  if (!t.data!.length && !b.data!.length && !s.data!.length && !e.data!.length && !m.data!.length && !kg.data!.length && !hd.data!.length && !health.some((l) => l.startsWith('Plan: Meal'))) return null;
+  if (!t.data!.length && !b.data!.length && !s.data!.length && !e.data!.length && !m.data!.length && !kg.data!.length && !hd.data!.length && !health.some((l) => /^(Plan: Meal|Eaten today: [1-9])/.test(l))) return null;
   const cur = pr.currency;
   // Bedtime closes the day: whatever is still open from today counts as failed.
   const localMin = Math.floor((Date.now() - midnight) / 6e4), bedNow = localMin >= 12 * 60 && nightPhase(pr.bedtime, localMin) === 'sleep';
   const failedToday = dueToday.filter((x) => taskFailed(new Date(x.due_at).getTime(), Date.now(), midnight, localMin, pr.bedtime));
   return [
     `Today ${today}${pr.full_name ? `, for ${pr.full_name.split(' ')[0]}` : ''}.`,
-    overdue.length ? `FAILED tasks (their day passed, not done): ${overdue.map((x) => x.title).join('; ')}.` : 'No failed tasks from earlier days.',
-    failedToday.length ? `FAILED today (sleep window started, not done): ${failedToday.map((x) => x.title).join('; ')}.` : '',
-    dueToday.length > failedToday.length ? `Due today: ${dueToday.filter((x) => !failedToday.includes(x)).map((x) => x.title).join('; ')}.` : failedToday.length ? '' : 'Nothing due today.',
+    overdue.length ? `FAILED tasks (their day passed, not done): ${some(overdue.map((x) => `${x.title} (was due ${localDays(tz, new Date(x.due_at).getTime()).today})`))}.` : 'No failed tasks from earlier days.',
+    failedToday.length ? `FAILED today (sleep window started, not done): ${some(failedToday.map((x) => x.title))}.` : '',
+    dueToday.length > failedToday.length ? `Due today: ${some(dueToday.filter((x) => !failedToday.includes(x)).map((x) => `${x.title} (by ${hm(x.due_at)})`))}.` : failedToday.length ? '' : 'Nothing due today.',
     bedNow && study.some((l) => l.includes('not passed')) ? 'FAILED today: study quiz not passed by bedtime.' : '',
-    b.data!.length ? `Schedule: ${b.data!.map((x) => `${hm(x.starts_at)} ${x.title}`).join('; ')}.` : 'No blocks scheduled.',
+    b.data!.length ? `Schedule: ${some(b.data!.map((x) => `${hm(x.starts_at)} ${x.title}`))}.` : 'No blocks scheduled.',
     `Study today so far: ${sum(s.data!.filter((x) => new Date(x.started_at).getTime() >= midnight), (x) => x.minutes)} of ${pr.daily_goal_min} min goal.`,
     `Study yesterday: ${yesterdayMin} of ${pr.daily_goal_min} min goal (${yesterdayMin >= pr.daily_goal_min ? 'goal met' : `${pr.daily_goal_min - yesterdayMin} min short`}).`,
     `Spent this month so far: ${cur}${Math.round(spent)} in total${budget ? ` of ${cur}${Math.round(budget)} budgeted (${spent > budget ? 'over budget' : 'within budget'})` : ''}.`,
-    m.data!.length ? `Yesterday's food: ${m.data!.length} meals, ${m.data!.filter((x) => x.healthy).length} healthy, ${sum(m.data!, (x) => x.kcal ?? 0)} of ${pr.kcal_goal} kcal; water ${sum(w.data!, (x) => x.glasses)} of ${pr.water_goal}.` : '',
+    food.length ? `Yesterday's food: ${food.length} meals, ${food.filter((x) => x.healthy).length} healthy, ${sum(food, (x) => x.kcal ?? 0)} of ${pr.kcal_goal} kcal; water ${sum(w.data!, (x) => x.glasses)} of ${pr.water_goal}.` : '',
     ...health,
     kg.data!.length ? `Weight ${+kg.data![0].kg} kg${pr.goal_weight_kg != null ? `, goal ${+pr.goal_weight_kg} kg` : ''}.` : '',
   ].filter(Boolean).join('\n');
@@ -151,9 +156,11 @@ export async function weekFacts(db: Db, tz: number) {
   const perDay = s.data!.reduce<Record<string, number>>((a, x) => { const k = localDays(tz, new Date(x.started_at).getTime()).today; a[k] = (a[k] ?? 0) + x.minutes; return a; }, {});
   const days = Object.keys(perDay).length, hit = Object.values(perDay).filter((v) => v >= pr.daily_goal_min).length;
   const studied = sum(s.data!, (x) => x.minutes), weekGoal = pr.daily_goal_min * 7;
-  const thisWeek = e.data!.filter((x) => x.spent_at >= from), prevWeek = e.data!.filter((x) => x.spent_at < from);
+  const start = monday - 7 * DAY, at = (iso: string) => new Date(iso).getTime(); // compared as times: the database writes the same instant as different text
+  const thisWeek = e.data!.filter((x) => at(x.spent_at) >= start), prevWeek = e.data!.filter((x) => at(x.spent_at) < start);
   const cats = Object.entries(thisWeek.reduce<Record<string, number>>((a, x) => ((a[x.category] = (a[x.category] ?? 0) + +x.amount), a), {})).sort((a, z) => z[1] - a[1]).slice(0, 3);
-  const inWeek = kg.data!.filter((x) => x.at >= from), startKg = kg.data!.find((x) => x.at < from) ?? inWeek.at(-1);
+  const inWeek = kg.data!.filter((x) => at(x.at) >= start), startKg = kg.data!.find((x) => at(x.at) < start) ?? inWeek.at(-1);
+  const food = m.data!.filter(ate);
   const logged = s.data!.length + thisWeek.length + m.data!.length + inWeek.length + (td.count ?? 0);
   if (!logged) return null;
   return [
@@ -161,7 +168,7 @@ export async function weekFacts(db: Db, tz: number) {
     `Study: ${studied} min on ${days} of 7 days; daily goal of ${pr.daily_goal_min} min met on ${hit} days; ${Math.round((studied / weekGoal) * 100)}% of the week's ${weekGoal} min goal.`,
     `Tasks done: ${td.count ?? 0}.`,
     `Spent: ${cur}${Math.round(sum(thisWeek, (x) => +x.amount))} (week before ${cur}${Math.round(sum(prevWeek, (x) => +x.amount))})${cats.length ? `; biggest first: ${cats.map(([c, v]) => `${c} ${cur}${Math.round(v)}`).join(', ')}` : ''}.`,
-    m.data!.length ? `Meals logged: ${m.data!.length}, ${Math.round((m.data!.filter((x) => x.healthy).length / m.data!.length) * 100)}% healthy. Water: ${(sum(w.data!, (x) => x.glasses) / 7).toFixed(1)} glasses a day against a goal of ${pr.water_goal}.` : 'No meals logged.',
+    food.length ? `Meals logged: ${food.length}, ${Math.round((food.filter((x) => x.healthy).length / food.length) * 100)}% healthy. Water: ${(sum(w.data!, (x) => x.glasses) / 7).toFixed(1)} glasses a day against a goal of ${pr.water_goal}.` : 'No meals logged.',
     ...planLines(pr, m.data!, hd.data!),
     inWeek.length && startKg ? `Weight: ${+startKg.kg} to ${+inWeek[0].kg} kg (${+inWeek[0].kg < +startKg.kg ? 'down' : +inWeek[0].kg > +startKg.kg ? 'up' : 'no change'} ${Math.abs(Math.round((+startKg.kg - +inWeek[0].kg) * 10) / 10)} kg)${pr.goal_weight_kg != null ? `, goal ${+pr.goal_weight_kg} kg` : ''}.` : '',
   ].filter(Boolean).join('\n');
@@ -172,7 +179,7 @@ type WeekProfile = { time_zone: string; meal1_from: string; meal2_to: string; st
 function planLines(p: WeekProfile, meals: { eaten_at: string; slot: number | null; status: string | null }[], days: { steps: number | null; sleep_min: number | null }[]) {
   const count = (st: string) => meals.filter((x) => x.status === st).length;
   const toMin = (t: string) => +t.slice(0, 2) * 60 + +t.slice(3, 5), open = toMin(p.meal1_from), close = toMin(p.meal2_to);
-  const byDay = meals.reduce<Record<string, number[]>>((a, x) => { const c = localClock(p.time_zone, new Date(x.eaten_at).getTime()); (a[c.date] ??= []).push(c.min); return a; }, {});
+  const byDay = meals.filter(ate).reduce<Record<string, number[]>>((a, x) => { const c = localClock(p.time_zone, new Date(x.eaten_at).getTime()); (a[c.date] ??= []).push(c.min); return a; }, {});
   const inside = Object.values(byDay).filter((mins) => mins.every((x) => x >= open && x < close)).length;
   const avg = (xs: number[]) => (xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length) : null);
   const steps = avg(days.map((d) => d.steps).filter((x): x is number => x != null)), sleep = avg(days.map((d) => d.sleep_min).filter((x): x is number => x != null));

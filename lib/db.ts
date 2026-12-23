@@ -1,8 +1,10 @@
 'use client';
 import type { PlanItem } from './foods';
+import type { SavedTable } from './harness';
 import { createClient } from '@supabase/supabase-js';
 import { useEffect, useState } from 'react';
 import { tap } from './native';
+import { adopt, applied, countsAgainst, dated, gist, nameOf, olderCopy, tableOf as tableAt, verdict, withIds, type Pending, type Row } from './offline';
 
 export const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!);
 
@@ -43,13 +45,38 @@ const TOAST = 'climb:toast';
 const cache = new Map<string, unknown[]>();
 const DISK = 'climb:rows:';
 function cached(key: string) {
-  if (!cache.has(key)) try { const s = localStorage.getItem(DISK + key); if (s) cache.set(key, JSON.parse(s)); } catch {}
-  return cache.get(key) ?? null;
+  if (!cache.has(key)) try { const s = localStorage.getItem(DISK + key); if (s) cache.set(key, JSON.parse(s));
+    else {
+      const [, since, sinceCol] = key.split('|'), old = olderCopy(key, Object.keys(localStorage).filter((k) => k.startsWith(DISK)).map((k) => k.slice(DISK.length)));
+      if (old) cache.set(key, (JSON.parse(localStorage.getItem(DISK + old)!) as Row[]).filter((r) => Date.parse(String(r[sinceCol])) >= Date.parse(since)));
+    }
+  } catch {}
+  return withPending(key, cache.get(key) ?? null);
+}
+// Writes still waiting to be sent are laid over the saved rows each time, so they show on every screen, after a reload too.
+const laid = new Map<string, { base: unknown[]; waiting: string; rows: unknown[] }>();
+function withPending(key: string, base: unknown[] | null) {
+  const waiting = base && typeof localStorage !== 'undefined' ? localStorage.getItem(QUEUE) : null;
+  if (!base || !waiting) return base;
+  const was = laid.get(key);
+  if (was?.base === base && was.waiting === waiting) return was.rows;
+  const [table, since, sinceCol, order] = key.split('|');
+  const rows = queued().filter((p) => tableAt(p.url) === table).reduce((r, p) => applied(r, p, { since, sinceCol, order }), base as Row[]);
+  laid.set(key, { base, waiting, rows });
+  return rows;
+}
+// Who is using the app, remembered so it opens offline when the hour-long sign-in token has run out and can't be renewed.
+const USER = 'climb:user';
+export const me = () => { try { return localStorage.getItem(USER); } catch { return null; } };
+export function signedIn(id: string) {
+  if (me() && me() !== id) clearCache(); // someone else was using it: none of theirs is shown
+  try { localStorage.setItem(USER, id); } catch {}
 }
 // shortcut: keys that include a date (today, this month) pile up slowly; cleared on sign-out. Prune by age if storage ever fills.
 export function clearCache() {
-  cache.clear();
-  saveQueue([]); // never send one account's offline writes as another's
+  cache.clear(); laid.clear();
+  // Changes still waiting to be sent stay on the device: they carry their owner, and go out when that person signs in here again.
+  try { localStorage.removeItem(USER); } catch {}
   try { localStorage.removeItem('climb:coach'); localStorage.removeItem('climb:focus'); } catch {} // nor show them their chat or timer
   for (const ch of channels.values()) supabase.removeChannel(ch);
   channels.clear();
@@ -72,11 +99,13 @@ async function refresh(key: string) {
   q.busy = true;
   do {
     q.again = false;
+    const whose = me();
     let req = supabase.from(q.table).select((q.columns ?? '*') as '*'); // typed as '*': columns only drops big fields
     if (q.since && q.sinceCol) req = req.gte(q.sinceCol, q.since);
     if (q.order) req = req.order(q.order, { ascending: true });
     const { data, error } = await req;
-    if (error) { if (navigator.onLine) toast(error.message); break; }
+    if (me() !== whose) continue; // they signed out while it loaded: it isn't the next person's to see
+    if (error) { if (!unreachable(error.message)) toast(error.message); break; } // no connection: the saved copy stays up
     const rows = data.map(numify);
     cache.set(key, rows);
     try { localStorage.setItem(DISK + key, JSON.stringify(rows)); } catch {}
@@ -93,6 +122,7 @@ function refreshTable(table?: string) {
 if (typeof window !== 'undefined') {
   window.addEventListener(CHANGED, (e) => refreshTable((e as CustomEvent<string | undefined>).detail));
   window.addEventListener('online', () => { flushQueue(); refreshTable(); });
+  window.addEventListener('storage', (e) => { if (e.key === QUEUE) for (const q of queries.values()) q.subs.forEach((f) => f()); }); // changed offline in another tab
 }
 
 function watch(key: string, init: Omit<Query, 'subs' | 'busy' | 'again'>, fn: () => void) {
@@ -143,95 +173,142 @@ const tableOf = (p: Write) => (p as { url?: URL }).url?.pathname.split('/').pop(
 /** Run a write; on success reload that table's lists, on failure show why. `undo` makes the toast offer Undo. */
 // Writes still on their way. The same write again before the first returns is a double tap: ignore it.
 const inflight = new Set<string>();
+/** The request behind a Supabase query, before it's sent. Queries built by hand (a few Undos) don't have one. */
+type Request = { method?: string; url?: URL; body?: unknown; headers?: Headers };
+const unreachable = (msg: string) => !navigator.onLine || /failed to fetch|load failed|networkerror|network connection was lost|^(Abort|Timeout)Error/i.test(msg);
 
-export async function act(p: Write, done?: string, undo?: () => Write) {
-  const b = p as { method?: string; url?: URL; body?: unknown };
-  const sig = b.method && b.url ? b.method + ' ' + b.url + ' ' + JSON.stringify(b.body ?? null) : null;
+/** `undone` runs once the Undo is through. */
+export async function act(p: Write, done?: string, undo?: () => Write, undone?: () => void) {
+  const b = p as Request, real = !!b.method && !!b.url;
+  // Glasses of water are tapped in one after another, so each tap counts.
+  const sig = real && tableOf(p) !== 'water' ? b.method + ' ' + b.url + ' ' + (b.method === 'POST' ? gist(b.body) : JSON.stringify(b.body ?? null)) : null;
   if (sig && inflight.has(sig)) return false;
   if (sig) inflight.add(sig);
-  let error: { message: string } | null;
-  try { ({ error } = await p); } finally { if (sig) inflight.delete(sig); }
-  if (error && !navigator.onLine && enqueue(p)) { tap(); toast('Saved on this device. It syncs when you’re back online.'); return true; }
+  const owner = me(); // taken now: the session can end while this is on its way
+  const edit = b.method === 'PATCH' && !!b.url?.searchParams.has('id');
+  let error: { message: string; code?: string } | null = null, count: number | null | undefined, waiting = false, down = false;
+  try {
+    if (real && b.method === 'POST') b.body = withIds(b.url!, b.body);
+    // Ask how many rows an edit changed: none means it was deleted meanwhile, on another screen or device.
+    if (edit) b.headers?.append('Prefer', 'count=exact');
+    // Anything saved offline goes first, so an edit never overtakes the row it's about.
+    if (real && queued().length) { await Promise.race([flushQueue(), new Promise((ok) => setTimeout(ok, 4000))]); waiting = queued().length > 0; }
+    if (real && !navigator.onLine) waiting = true; // don't wait for a sign-in renewal that can't happen
+    if (!waiting) {
+      if (real) (p as { abortSignal?: (s: AbortSignal) => void }).abortSignal?.(AbortSignal.timeout(15_000)); // a connection that hangs: keep it here instead
+      let status: number | undefined;
+      ({ error, count, status } = await (p as PromiseLike<{ error: { message: string; code?: string } | null; count?: number | null; status?: number }>));
+      down = !!error && !!status && status > 500;
+      if (error && real && owner && (status === 401 || error.code === '42501') && !(await supabase.auth.getSession()).data.session && enqueue(b, owner)) { toast('Your sign-in ended. That’s kept on this device: sign in again to save it.'); return true; }
+    }
+  } finally { if (sig) inflight.delete(sig); }
+  const keep = waiting || down || (!!error && unreachable(error.message));
+  if (keep && enqueue(b, owner)) { tap(); toast('Saved on this device. It syncs when you’re back online.'); return true; }
+  if (keep && real) { toast('This device’s storage is full, so that wasn’t saved.'); return false; }
   if (error) { toast(friendly(error.message)); return false; }
   window.dispatchEvent(new CustomEvent(CHANGED, { detail: tableOf(p) }));
+  if (edit && count === 0) { toast('That was deleted somewhere else, so nothing was saved.'); return false; }
   tap();
-  if (done) toast(done, undo && (() => act(undo(), 'Undone')));
+  if (done) toast(done, undo && (async () => { if (await act(undo(), 'Undone')) undone?.(); }));
   return true;
 }
 
 // Database wording the user can't act on, said plainly.
-function friendly(msg: string) {
-  if (/out of range|overflow|too long|value too/i.test(msg)) return 'That number or text is too big.';
+export function friendly(msg: string) {
+  if (unreachable(msg)) return 'No connection. Try again when you’re back online.';
+  if (/out of range|overflow|too long|value too|text_len/i.test(msg)) return 'That number or text is too big.';
   if (/check constraint|invalid input|NaN/i.test(msg)) return 'That value isn’t allowed. Check it and try again.';
-  if (/JWT|not authenticated|permission denied/i.test(msg)) return 'Sign in again to save.';
+  if (/JWT|not authenticated|permission denied|row-level security/i.test(msg)) return 'Sign in again to save.';
   if (/duplicate key/i.test(msg)) return 'That’s already there.';
   if (/foreign key/i.test(msg)) return 'Something it belongs to was deleted. Refresh and try again.';
   return msg;
 }
 
 // Writes made offline wait here (on disk) and are sent, in order, when the connection returns.
-type Pending = { method: string; url: string; body?: unknown; prefer?: string };
 const QUEUE = 'climb:queue';
-const queued = (): Pending[] => { try { return JSON.parse(localStorage.getItem(QUEUE) ?? '[]'); } catch { return []; } };
-const saveQueue = (q: Pending[]) => { try { if (q.length) localStorage.setItem(QUEUE, JSON.stringify(q)); else localStorage.removeItem(QUEUE); } catch {} };
+const waitingAll = (): Pending[] => { try { return JSON.parse(localStorage.getItem(QUEUE) ?? '[]'); } catch { return []; } };
+const mine = (p: Pending) => !!p.user && p.user === me();
+const queued = () => waitingAll().filter(mine);
+const saveQueue = (q: Pending[]) => { try { if (q.length) localStorage.setItem(QUEUE, JSON.stringify(q)); else localStorage.removeItem(QUEUE); return true; } catch { return false; } };
 
-function enqueue(p: Write) {
-  const b = p as { method?: string; url?: URL; body?: unknown; headers?: Headers };
+// Changes saved before they carried an owner belong to whoever was signed in then: this page loads before anyone else can sign in.
+if (typeof window !== 'undefined') try {
+  const all = waitingAll(), session = Object.keys(localStorage).find((k) => /^sb-.*-auth-token$/.test(k));
+  const owner = me() ?? (session ? JSON.parse(localStorage.getItem(session)!)?.user?.id : null);
+  if (owner && all.some((p) => !p.user)) saveQueue(all.map((p) => adopt(p, owner)));
+} catch {}
+
+function enqueue(b: Request, owner: string | null) {
   if (!b.method || !b.url) return false;
-  saveQueue([...queued(), { method: b.method, url: b.url.toString(), body: b.body, prefer: b.headers?.get('Prefer') ?? undefined }]);
-  showOffline(b.method, b.url, b.body);
+  const body = b.method === 'POST' ? dated(b.url, b.body) : b.body;
+  if (!saveQueue([...waitingAll(), { user: owner ?? undefined, method: b.method, url: b.url.toString(), body, prefer: b.headers?.get('Prefer') ?? undefined }])) return false; // storage full: say it wasn't saved
+  redraw(tableAt(b.url)); // on screen right away, so it doesn't look lost and invite repeat taps
+  retryLater();
   return true;
 }
+function redraw(table: string) { for (const q of queries.values()) if (q.table === table) q.subs.forEach((f) => f()); }
 
-// Show an offline write on screen right away, so it doesn't look lost and invite repeat taps.
-function showOffline(method: string, url: URL, body: unknown) {
-  const table = url.pathname.split('/').pop(), id = url.searchParams.get('id')?.replace(/^eq\./, '');
-  for (const [key, q] of queries) {
-    if (q.table !== table) continue;
-    let rows = (cache.get(key) ?? []) as Record<string, unknown>[];
-    if (method === 'POST') {
-      const now = new Date().toISOString();
-      const add = (Array.isArray(body) ? body : [body]).map((r) => ({ id: 'offline-' + Math.random(), created_at: now, logged_at: now, eaten_at: now, spent_at: now, started_at: now, ...(r as object) }));
-      rows = [...rows, ...add];
-    } else if (id && method === 'PATCH') rows = rows.map((r) => (r.id === id ? { ...r, ...(body as object) } : r));
-    else if (id && method === 'DELETE') rows = rows.filter((r) => r.id !== id);
-    cache.set(key, rows);
-    q.subs.forEach((f) => f());
-  }
-}
+// A connection that looks fine but reaches nothing never says it's back, so keep trying while anything waits.
+let retry: ReturnType<typeof setTimeout> | undefined;
+function retryLater() { clearTimeout(retry); if (queued().length && navigator.onLine) retry = setTimeout(flushQueue, 30_000); }
 
-let flushing = false;
-/** Send writes saved while offline. Runs when the app opens and whenever the connection comes back. */
-export async function flushQueue() {
-  if (flushing || !queued().length || !navigator.onLine) return;
-  flushing = true;
+let flushing: Promise<void> | null = null;
+/** Send writes saved while offline. Runs when the app opens, whenever the connection comes back, and before the next write. */
+export function flushQueue(): Promise<void> {
+  if (flushing) return flushing;
+  if (!queued().length || !navigator.onLine) return Promise.resolve();
   // Every open tab shares one queue: a lock across tabs makes sure only one sends it.
-  try { await (navigator.locks ? navigator.locks.request('climb:flush', sendQueue) : sendQueue()); } finally { flushing = false; }
+  const run = async () => { try { await (navigator.locks ? navigator.locks.request('climb:flush', sendQueue) : sendQueue()); } finally { flushing = null; retryLater(); } };
+  return (flushing = run());
 }
 
 async function sendQueue() {
-  const q = queued();
-  if (!q.length) return;
-  {
-    const token = (await supabase.auth.getSession()).data.session?.access_token;
-    if (!token) return;
-    const left: Pending[] = [];
-    let failed = 0;
-    for (const r of q) {
-      try {
-        const res = await fetch(r.url, {
-          method: r.method, body: r.body === undefined ? undefined : JSON.stringify(r.body),
-          headers: { apikey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', ...(r.prefer && { Prefer: r.prefer }) },
-        });
-        if (res.status >= 500) left.push(r); // server trouble: try again later
-        else if (!res.ok) failed++; // refused for good (e.g. the course it belonged to was deleted)
-      } catch { left.push(r); }
+  const session = (await supabase.auth.getSession()).data.session, token = session?.access_token;
+  const owner = session?.user.id;
+  if (!token || owner !== me()) return;
+  // Someone else can sign in on another tab while a change is on its way: this token still only sends its own person's.
+  const theirs = (p: Pending) => p.user === owner, next = () => (me() === owner ? waitingAll().find(theirs) : undefined);
+  const settle = (r?: Pending) => { const q = waitingAll(), i = q.findIndex(theirs); if (i >= 0) q.splice(i, 1, ...(r ? [r] : [])); saveQueue(q); }; // the first one: done with, or put back
+  let sent = 0;
+  const lost: string[] = [];
+  // One at a time, and off the list the moment it's in: closing the app half-way then repeats nothing.
+  for (let r = next(); r; r = next()) {
+    let got: ReturnType<typeof verdict> = 'later', failed = false;
+    try {
+      const res = await fetch(r.url, {
+        method: r.method, body: r.body === undefined ? undefined : JSON.stringify(r.body), signal: AbortSignal.timeout(20_000),
+        headers: { apikey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', ...(r.prefer && { Prefer: r.prefer }) },
+      });
+      const text = res.ok ? '' : await res.text();
+      got = verdict(res.status, text, res.headers.get('content-range')); failed = countsAgainst(res.status, text);
+    } catch { /* no answer: try again later */ }
+    if (got === 'later') {
+      const count = failed && Date.now() - (r.failedAt ?? 0) > 30_000, tries = (r.tries ?? 0) + (count ? 1 : 0); // every save tries again, so count at most two a minute
+      if (tries < 20) { if (count) settle({ ...r, tries, failedAt: Date.now() }); break; } // the rest may depend on it, so they wait too
+      got = 'refused'; // the database keeps failing on this one: don't let it hold up the others for ever
     }
-    saveQueue([...left, ...queued().slice(q.length)]); // keep anything queued while we were sending
-    const sent = q.length - left.length - failed;
-    if (sent) { toast(`Synced ${sent} offline ${sent === 1 ? 'change' : 'changes'}.`); window.dispatchEvent(new CustomEvent(CHANGED)); }
-    if (failed) toast(`${failed} offline ${failed === 1 ? 'change' : 'changes'} couldn’t be saved.`);
+    if (me() !== owner) { if (got === 'sent') settle(); return; } // not this person's screen any more
+    if (got === 'sent') { // keep it on screen until the reload below brings the real row
+      for (const [key, rows] of cache) {
+        const [table, since, sinceCol, order] = key.split('|');
+        if (table === tableAt(r.url)) cache.set(key, applied(rows as Row[], r, { since, sinceCol, order }));
+      }
+      sent++;
+    } else lost.push(nameOf(r));
+    settle();
   }
+  if (sent || lost.length) window.dispatchEvent(new CustomEvent(CHANGED));
+  if (sent) toast(`Synced ${sent} offline ${sent === 1 ? 'change' : 'changes'}.`);
+  if (lost.length) { const names = [...new Set(lost.filter(Boolean))].slice(0, 3).join(', '); toast(`${lost.length} offline ${lost.length === 1 ? 'change' : 'changes'} couldn’t be saved${names ? ': ' + names : ''}.`); }
+}
+
+/** Sign out, after sending what's still waiting. What can't be sent now waits on the device for them. */
+export async function signOut() {
+  await flushQueue();
+  const n = queued().length;
+  if (n && navigator.onLine && !confirm(`${n} ${n === 1 ? 'change hasn’t' : 'changes haven’t'} been sent yet. ${n === 1 ? 'It stays' : 'They stay'} on this device until you sign in here again. Sign out anyway?`)) return;
+  const { error } = await supabase.auth.signOut();
+  if (error) toast(unreachable(error.message) ? 'Signing out needs a connection. Try again when you’re back online.' : friendly(error.message));
 }
 
 export type Toast = { msg: string; undo?: () => void };
@@ -262,19 +339,26 @@ export function toggleTask(t: Task) {
 }
 
 /** Delete a task. Undo puts it back and re-links its repeat copy, so a later untick still cleans that copy up. */
-export async function deleteTask(t: Task) {
-  const copies = ((await supabase.from('tasks').select('id').eq('spawned_from', t.id)).data ?? []).map((x) => x.id as string);
-  return act(supabase.from('tasks').delete().eq('id', t.id), 'Task deleted', () => ({
-    then: (ok, fail) => (async () => {
-      const { error } = await supabase.from('tasks').insert(t);
-      if (error || !copies.length) return { error };
-      return { error: (await supabase.from('tasks').update({ spawned_from: t.id }).in('id', copies)).error };
-    })().then(ok, fail),
-  }));
+export async function deleteTask(t: Task, restored?: () => void) {
+  const copies = !navigator.onLine ? [] : ((await supabase.from('tasks').select('id').eq('spawned_from', t.id)).data ?? []).map((x) => x.id as string);
+  return act(supabase.from('tasks').delete().eq('id', t.id), 'Task deleted', () => supabase.from('tasks').insert(t),
+    () => { restored?.(); if (copies.length) act(supabase.from('tasks').update({ spawned_from: t.id }).in('id', copies)); });
 }
 
-/** Undo of a lesson delete. A done lesson on a daily plan that no quiz passed (ticked by hand earlier) comes back not done. */
-export async function restoreLesson(l: Lesson) {
-  const r = await supabase.from('lessons').insert(l);
-  return r.error?.code === 'P0001' ? supabase.from('lessons').insert({ ...l, done: false }) : r;
+/** Take back one row the coach added, whatever has happened to it since. `mark` hears when it's gone, and when the toast's Undo puts it back. */
+export async function takeBack(table: SavedTable, id: string, mark: (gone: boolean) => void) {
+  if (!navigator.onLine) return toast('Undo needs a connection. Try again when you’re back online.');
+  const { data: row, error } = await supabase.from(table).select().eq('id', id).maybeSingle();
+  if (error) return toast(friendly(error.message));
+  if (!row) { mark(true); return toast('That one is already gone.'); }
+  const restored = () => mark(false);
+  const ok = table === 'tasks' ? await deleteTask(row as Task, restored)
+    : await act(supabase.from(table).delete().eq('id', id), table === 'expenses' ? 'Expense removed' : 'Saving removed', () => supabase.from(table).insert(row), restored);
+  if (ok) mark(true);
+}
+
+/** Delete a lesson. Undo brings it back not done, then ticks it: on a daily plan the tick is refused unless a quiz passed it, and the lesson still stays. */
+export function deleteLesson(l: Lesson) {
+  return act(supabase.from('lessons').delete().eq('id', l.id), 'Lesson deleted', () => supabase.from('lessons').insert({ ...l, done: false }),
+    () => { if (l.done) act(supabase.from('lessons').update({ done: true }).eq('id', l.id)); });
 }

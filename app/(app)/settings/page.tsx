@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
-import { act, supabase, toast, useProfile, useRows, useToday, type Profile } from '@/lib/db';
-import { askReminders, isNative, remindersAllowed } from '@/lib/native';
+import { act, signOut, supabase, toast, useProfile, useRows, useToday, type Profile } from '@/lib/db';
+import { askReminders, isNative, remindersAllowed, serverUrl } from '@/lib/native';
 import { Card, Field, Loading, PageHead, btnCls, btnGhost, inputCls } from '@/components/ui';
 import { Foods } from '@/components/Foods';
 import { FoodGoals } from '@/components/FoodGoals';
@@ -13,7 +13,7 @@ const GOALS: [keyof Profile, string][] = [
   ['water_goal', 'Glasses of water a day'], ['saving_target', 'Savings target a month'],
 ];
 // Upper limits that still make sense (and fit the database); a huge water goal would freeze Today.
-const MAX: Partial<Record<keyof Profile, number>> = { daily_goal_min: 1440, monthly_climb_m: 50000, kcal_goal: 20000, protein_goal: 1000, water_goal: 40, saving_target: 1e9 };
+const MAX: Partial<Record<keyof Profile, number>> = { daily_goal_min: 1440, monthly_climb_m: 50000, kcal_goal: 20000, protein_goal: 1000, water_goal: 40, saving_target: 999999999 };
 
 // Crop to a square and shrink to 160 px, so the photo is ~10 KB and syncs with the profile row.
 function shrink(file: File): Promise<string> {
@@ -32,7 +32,8 @@ function shrink(file: File): Promise<string> {
 
 function ProfileCard({ profile }: { profile: Profile }) {
   const [f, setF] = useState({ full_name: '', dob: '', height_cm: '', goal_weight_kg: '', sex: '' });
-  useEffect(() => setF({ full_name: profile.full_name ?? '', dob: profile.dob ?? '', height_cm: profile.height_cm == null ? '' : String(profile.height_cm), goal_weight_kg: profile.goal_weight_kg == null ? '' : String(profile.goal_weight_kg), sex: profile.sex ?? '' }), [profile.id]); // eslint-disable-line react-hooks/exhaustive-deps -- fill once: a background sync (time zone) must not wipe typing
+  const fill = (p: Pick<Profile, 'full_name' | 'dob' | 'height_cm' | 'goal_weight_kg' | 'sex'>) => setF({ full_name: p.full_name ?? '', dob: p.dob ?? '', height_cm: p.height_cm == null ? '' : String(p.height_cm), goal_weight_kg: p.goal_weight_kg == null ? '' : String(p.goal_weight_kg), sex: p.sex ?? '' });
+  useEffect(() => fill(profile), [profile.id]); // eslint-disable-line react-hooks/exhaustive-deps -- fill once: a background sync (time zone) must not wipe typing
   const num = (v: string) => (v === '' ? null : Math.round(+v * 10) / 10);
   const today = new Date().toLocaleDateString('en-CA');
   const age = f.dob && f.dob <= today ? ageFrom(f.dob) : null;
@@ -41,7 +42,7 @@ function ProfileCard({ profile }: { profile: Profile }) {
     e.preventDefault();
     const before = { full_name: profile.full_name, dob: profile.dob, height_cm: profile.height_cm, goal_weight_kg: profile.goal_weight_kg, sex: profile.sex };
     await act(supabase.from('profiles').update({ full_name: f.full_name.trim() || null, dob: f.dob || null, height_cm: num(f.height_cm), goal_weight_kg: num(f.goal_weight_kg), sex: f.sex || null }).eq('id', profile.id),
-      'Profile saved', () => supabase.from('profiles').update(before).eq('id', profile.id));
+      'Profile saved', () => { fill(before); return supabase.from('profiles').update(before).eq('id', profile.id); });
   }
   async function photo(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]; e.target.value = '';
@@ -82,7 +83,7 @@ function ProfileCard({ profile }: { profile: Profile }) {
 // The key is shown once; only its SHA-256 is saved, so it can't be read back from the database.
 function WatchSync({ profile }: { profile: Profile }) {
   const [key, setKey] = useState<string | null>(null);
-  const url = (typeof location !== 'undefined' ? location.origin : '') + '/api/health';
+  const url = serverUrl() + '/api/health';
   async function make() {
     const k = Array.from(crypto.getRandomValues(new Uint8Array(24)), (b) => b.toString(16).padStart(2, '0')).join('');
     const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(k))), (b) => b.toString(16).padStart(2, '0')).join('');
@@ -123,9 +124,9 @@ function AiToday() {
   const runs = useRows<{ id: string; at: string; attempts: Attempt[] }>('coach_runs', { since: useMemo(() => startOfDay().toISOString(), [day]), sinceCol: 'at' });
   if (!runs) return null;
   const by: Record<string, { tokens: number; n: number }> = {};
-  for (const a of runs.flatMap((r) => r.attempts).filter((a) => a.ok)) {
+  for (const r of runs) for (const [i, a] of r.attempts.filter((a) => a.ok).entries()) {
     const f = FEATURE[a.feature ?? ''] ?? 'Coach';
-    by[f] = { tokens: (by[f]?.tokens ?? 0) + (a.tokens ?? 0), n: (by[f]?.n ?? 0) + 1 };
+    by[f] = { tokens: (by[f]?.tokens ?? 0) + (a.tokens ?? 0), n: (by[f]?.n ?? 0) + (i ? 0 : 1) }; // the coach's lookups are steps of one answer
   }
   const total = Object.values(by).reduce((t, x) => t + x.tokens, 0), answers = Object.values(by).reduce((t, x) => t + x.n, 0);
   return (
@@ -169,9 +170,10 @@ export default function Settings() {
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
+    if (!form.work_from !== !form.work_to) return toast('Fill in both office times, or clear both.');
     // Goals are whole numbers of at least 1 (they divide charts); the money target may be 0 or have cents.
     const row = Object.fromEntries(GOALS.map(([k]) => [k, k === 'saving_target' ? Math.max(0, +form[k] || 0) : Math.max(1, Math.round(+form[k] || 1))]).map(([k, v]) => [k, Math.min(v as number, MAX[k as keyof Profile] ?? Infinity)]));
-    await act(supabase.from('profiles').update({ ...row, currency: form.currency, study_from: form.study_from || null, bedtime: form.bedtime || null, work_from: (form.work_to && form.work_from) || null, work_to: (form.work_from && form.work_to) || null, monthly_income: form.monthly_income === '' ? null : Math.min(Math.max(0, +form.monthly_income || 0), 1e9) }).eq('id', profile!.id), 'Goals saved');
+    await act(supabase.from('profiles').update({ ...row, currency: form.currency, study_from: form.study_from || null, bedtime: form.bedtime || null, work_from: (form.work_to && form.work_from) || null, work_to: (form.work_from && form.work_to) || null, monthly_income: form.monthly_income === '' ? null : Math.min(Math.max(0, +form.monthly_income || 0), 999999999) }).eq('id', profile!.id), 'Goals saved');
   }
 
   async function enable() {
@@ -227,7 +229,7 @@ export default function Settings() {
               <Field key={k} label={label}><input type="number" required min={k === 'saving_target' ? 0 : 1} max={MAX[k]} step="any" inputMode="decimal" value={form[k] ?? ''} onChange={(e) => setForm({ ...form, [k]: e.target.value })} className={inputCls} /></Field>
             ))}
             <Field label="Monthly income, after tax (for the coach)">
-              <input type="number" min={0} step="any" inputMode="decimal" value={form.monthly_income ?? ''} placeholder="Optional" onChange={(e) => setForm({ ...form, monthly_income: e.target.value })} className={inputCls} />
+              <input type="number" min={0} max={999999999} step="any" inputMode="decimal" value={form.monthly_income ?? ''} placeholder="Optional" onChange={(e) => setForm({ ...form, monthly_income: e.target.value })} className={inputCls} />
             </Field>
             <Field label="Currency">
               <select value={form.currency ?? '₹'} onChange={(e) => setForm({ ...form, currency: e.target.value })} className={inputCls}>
@@ -262,7 +264,7 @@ export default function Settings() {
         </ul>
       </Card>}
 
-      <button onClick={() => supabase.auth.signOut()} className={btnGhost + ' mt-4 w-full !min-h-12'}>Sign out</button>
+      <button onClick={signOut} className={btnGhost + ' mt-4 w-full !min-h-12'}>Sign out</button>
     </div>
   );
 }

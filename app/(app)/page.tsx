@@ -36,10 +36,12 @@ export default function Today() {
 
   const open = tasks.filter((t) => !t.done_at);
   const overdue = open.filter((t) => t.due_at && new Date(t.due_at) < startOfDay());
-  const next = open
+  const upTo = open
     .filter((t) => !t.due_at || new Date(t.due_at) < startOfDay(new Date(now.getTime() + 864e5)))
-    .sort((a, b) => (a.due_at ?? '9').localeCompare(b.due_at ?? '9'))
-    .slice(0, 4);
+    .sort((a, b) => (a.due_at ?? '9').localeCompare(b.due_at ?? '9'));
+  // Old slipped tasks take at most what today's leave free, and never fewer than two rows, so neither hides the other.
+  const current = upTo.filter((t) => !overdue.includes(t)), late = upTo.filter((t) => overdue.includes(t)).slice(0, Math.max(2, 4 - current.length));
+  const next = [...late, ...current].slice(0, 4), more = upTo.length - next.length;
   const doneToday = tasks.filter((t) => isToday(t.done_at));
   const nextBlock = blocks.find((b) => new Date(b.ends_at) > now && isToday(b.starts_at));
 
@@ -70,7 +72,7 @@ export default function Today() {
         <div>
           <b className="text-[15px]">{weekday(now)}</b>
           {(() => { const ph = phase(profile as Slots, localClock(profile.time_zone).min), h = (m: number) => m >= 60 ? `${Math.floor(m / 60)} h` : `${m} min`;
-            return <Link href="/fuel" className="block text-sm text-ink2">{{ fasting: `Fasting · Meal 1 in ${h(ph.minsToNext ?? 0)}`, meal1: 'Meal 1 window open', between: `Meal 2 in ${h(ph.minsToNext ?? 0)}`, meal2: 'Meal 2 window open', closed: 'Eating window closed' }[ph.now]}</Link>; })()}
+            return <Link href="/fuel" className="relative z-10 -mb-3 flex min-h-11 items-center pb-1 text-sm text-ink2">{{ fasting: `Fasting · Meal 1 in ${h(ph.minsToNext ?? 0)}`, meal1: 'Meal 1 window open', between: `Meal 2 in ${h(ph.minsToNext ?? 0)}`, meal2: 'Meal 2 window open', closed: 'Eating window closed' }[ph.now]}</Link>; })()}
         </div>
         <div className="flex gap-2">
           <Link href="/coach" aria-label="Ask your trainer" className="press flex size-11 items-center justify-center rounded-full border-[1.5px] border-line"><ClimberHead size={26} /></Link>
@@ -119,6 +121,7 @@ export default function Today() {
             ))}
           </ul>
         )}
+        {more > 0 && <Link href="/tasks" className="flex min-h-11 items-center text-sm font-bold text-ink2 underline underline-offset-4">{more} more in Tasks</Link>}
       </Card>
 
       <div className="grid grid-cols-2 gap-3">

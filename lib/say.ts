@@ -1,9 +1,9 @@
 // What the climber says about a thing when the headlamp lands on it. Short, plain, one job each.
 import type { Task } from './db';
-import { dueLabel, hhmm, startOfDay } from './time';
+import { doneLabel, hhmm, startOfDay } from './time';
 
 // "Yesterday 12:00" reads as "yesterday 12:00" mid-sentence; dates and weekdays keep their capitals.
-const when = (iso: string) => dueLabel(iso).replace(', overdue', '').replace(/^(Today|Tomorrow|Yesterday)/, (m) => m.toLowerCase());
+const when = (iso: string) => doneLabel(iso).replace(/^(Today|Tomorrow|Yesterday)/, (m) => m.toLowerCase());
 
 export function taskSay(t: Task, now = new Date()): string {
   if (t.done_at) return `${t.title} is done. That one's behind you.`;

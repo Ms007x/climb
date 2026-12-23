@@ -1,7 +1,9 @@
 'use client';
+import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { act, deleteTask, restoreLesson, supabase, useProfile, useRows, type Block, type Course, type Deposit, type Expense, type Goal, type Lesson, type Meal, type Repeat, type Resource, type Session, type Task } from '@/lib/db';
-import { REPEAT_LABEL } from '@/lib/parse';
+import { act, deleteLesson, deleteTask, supabase, toast, useProfile, useRows, type Block, type Course, type Deposit, type Expense, type Goal, type Lesson, type Meal, type Repeat, type Resource, type Session, type Task } from '@/lib/db';
+import { money } from '@/lib/time';
+import { REPEAT_LABEL, webLink } from '@/lib/parse';
 import { Field, Sheet, btnCls, btnGhost, inputCls } from './ui';
 
 type Target = { task: Task } | { block: Block } | { expense: Expense } | { goal: Goal } | { course: Course } | { lesson: Lesson; camps: number }
@@ -11,6 +13,8 @@ export function openEdit(t: Target) { window.dispatchEvent(new CustomEvent(OPEN,
 
 export function EditHost() {
   const [t, setT] = useState<Target | null>(null);
+  const path = usePathname();
+  useEffect(() => setT(null), [path]); // going back closes the sheet with its screen
   useEffect(() => {
     const h = (e: Event) => setT((e as CustomEvent<Target>).detail);
     window.addEventListener(OPEN, h);
@@ -60,18 +64,18 @@ function EditTask({ task, onClose }: { task: Task; onClose: () => void }) {
     <Sheet title="Edit task" onClose={onClose} onSubmit={save}>
       <div className="mt-4 grid gap-3">
         <Field label="Task"><input value={title} onChange={(e) => setTitle(e.target.value)} required className={inputCls} /></Field>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Due"><input type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} className={inputCls} /></Field>
-          <Field label="Area">
-            <select value={area} onChange={(e) => setArea(e.target.value)} className={inputCls}>
-              {[...new Set([...AREAS, area])].map((a) => <option key={a}>{a}</option>)}
-            </select>
-          </Field>
-        </div>
+        {/* A row of its own: a date with a time doesn't fit half a phone's width. */}
+        <Field label="Due"><input type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} className={inputCls} /></Field>
+        <Field label="Area">
+          <select value={area} onChange={(e) => setArea(e.target.value)} className={inputCls}>
+            {[...new Set([...AREAS, area])].map((a) => <option key={a}>{a}</option>)}
+          </select>
+        </Field>
         <Field label="Reminder">
           <select value={remind ?? ''} disabled={!due} onChange={(e) => setRemind(e.target.value === '' ? null : +e.target.value)} className={inputCls + ' disabled:opacity-50'}>
-            {REMIND.map(([l, m]) => <option key={l} value={m ?? ''}>{l}</option>)}
+            {[...REMIND, ...(REMIND.some(([, m]) => m === before) ? [] : [[`${before} min before`, before] as [string, number]])].map(([l, m]) => <option key={l} value={m ?? ''}>{l}</option>)}
           </select>
+          {due && remind != null && +new Date(due) > Date.now() && +new Date(due) - remind * 6e4 <= Date.now() && <p className="mt-1.5 text-sm text-summit">That moment has already passed, so it won’t ring.</p>}
         </Field>
         <Field label="Repeat">
           <select value={repeat} disabled={!due} onChange={(e) => setRepeat(e.target.value as Repeat | '')} className={inputCls + ' disabled:opacity-50'}>
@@ -79,7 +83,7 @@ function EditTask({ task, onClose }: { task: Task; onClose: () => void }) {
             {Object.entries(REPEAT_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
         </Field>
-        {due && <button type="button" onClick={() => setDue('')} className="justify-self-start text-sm text-ink2 underline">Move to Someday (no date)</button>}
+        {due && <button type="button" onClick={() => setDue('')} className="min-h-11 justify-self-start text-sm text-ink2 underline">Move to Someday (no date)</button>}
       </div>
       <div className="mt-5 flex gap-2">
         <button type="button" onClick={remove} className={btnGhost + ' !min-h-12'}>Delete</button>
@@ -232,7 +236,7 @@ function EditLesson({ lesson, camps, onClose }: { lesson: Lesson; camps: number;
       () => supabase.from('lessons').update({ title: t0, camp: c0, done: d0 }).eq('id', lesson.id)))) onClose();
   }
   async function remove() {
-    if (await act(supabase.from('lessons').delete().eq('id', lesson.id), 'Lesson deleted', () => restoreLesson(lesson))) onClose();
+    if (await deleteLesson(lesson)) onClose();
   }
   // Any camp up to one past the last, so a lesson can start a new camp.
   const options = Array.from({ length: Math.max(camps, lesson.camp) + 1 }, (_, i) => i + 1);
@@ -269,8 +273,8 @@ function EditResource({ resource: r, onClose }: { resource: Resource; onClose: (
   const ok = f.title.trim() !== '';
   async function save(e: React.FormEvent) {
     e.preventDefault();
-    let url = f.url.trim();
-    if (url && !/^https?:\/\//i.test(url)) url = 'https://' + url;
+    const url = f.url.trim() && webLink(f.url);
+    if (url === null) return toast('That doesn’t look like a link.');
     const row = { title: f.title.trim(), url: url || null, kind: f.kind, course_id: f.course_id || null, camp: f.course_id && f.camp ? +f.camp : null, done: f.done };
     if (ok && (await act(supabase.from('resources').update(row).eq('id', r.id), 'Saved',
       () => supabase.from('resources').update({ title: r.title, url: r.url, kind: r.kind, course_id: r.course_id, camp: r.camp, done: r.done }).eq('id', r.id)))) onClose();
@@ -303,7 +307,7 @@ function EditResource({ resource: r, onClose }: { resource: Resource; onClose: (
 function EditSession({ session: x, onClose }: { session: Session; onClose: () => void }) {
   const courses = useRows<Course>('courses', { order: 'created_at' }) ?? [];
   const [f, setF] = useState({ topic: x.topic, minutes: String(x.minutes), course_id: x.course_id ?? '', at: local(x.started_at) });
-  const ok = f.topic.trim() !== '' && +f.minutes >= 1 && +f.minutes <= 720 && !!f.at;
+  const ok = f.topic.trim() !== '' && +f.minutes >= 1 && +f.minutes <= 720 && !!f.at && f.at <= local(new Date().toISOString());
   async function save(e: React.FormEvent) {
     e.preventDefault();
     if (ok && (await act(supabase.from('study_sessions').update({ topic: f.topic.trim(), minutes: Math.round(+f.minutes), course_id: f.course_id || null, started_at: iso(f.at) }).eq('id', x.id), 'Session saved',
@@ -320,7 +324,7 @@ function EditSession({ session: x, onClose }: { session: Session; onClose: () =>
           <Field label="Minutes"><input type="number" min={1} max={720} step={1} inputMode="numeric" value={f.minutes} onChange={(e) => setF({ ...f, minutes: e.target.value })} required className={inputCls} /></Field>
           <Field label="Course"><select value={f.course_id} onChange={(e) => setF({ ...f, course_id: e.target.value })} className={inputCls}><option value="">None</option>{courses.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</select></Field>
         </div>
-        <Field label="Started"><input type="datetime-local" value={f.at} onChange={(e) => setF({ ...f, at: e.target.value })} required className={inputCls} /></Field>
+        <Field label="Started"><input type="datetime-local" value={f.at} max={local(new Date().toISOString())} onChange={(e) => setF({ ...f, at: e.target.value })} required className={inputCls} /></Field>
       </div>
       <div className="mt-5 flex gap-2">
         <button type="button" onClick={remove} className={btnGhost + ' !min-h-12'}>Delete</button>
@@ -335,7 +339,8 @@ const MEALS = ['Breakfast', 'Lunch', 'Dinner', 'Snack'] as const;
 function EditMeal({ meal: m, onClose }: { meal: Meal; onClose: () => void }) {
   const [f, setF] = useState({ kind: m.kind, healthy: m.healthy, kcal: m.kcal == null ? '' : String(m.kcal), protein: m.protein == null ? '' : String(m.protein), note: m.note ?? '', at: local(m.eaten_at) });
   const num = (v: string) => (v.trim() === '' ? null : Math.round(+v));
-  const ok = !!f.at && [f.kcal, f.protein].every((v) => v.trim() === '' || +v >= 0);
+  const tonight = local(new Date().toISOString()).slice(0, 10) + 'T23:59';
+  const ok = !!f.at && f.at <= tonight && [f.kcal, f.protein].every((v) => v.trim() === '' || +v >= 0);
   async function save(e: React.FormEvent) {
     e.preventDefault();
     if (ok && (await act(supabase.from('meals').update({ kind: f.kind, healthy: f.healthy, kcal: num(f.kcal), protein: num(f.protein), note: f.note.trim() || null, eaten_at: iso(f.at) }).eq('id', m.id), 'Meal saved',
@@ -356,7 +361,7 @@ function EditMeal({ meal: m, onClose }: { meal: Meal; onClose: () => void }) {
           <Field label="Protein (g)"><input type="number" min={0} max={2000} inputMode="numeric" value={f.protein} onChange={(e) => setF({ ...f, protein: e.target.value })} placeholder="Optional" className={inputCls} /></Field>
         </div>
         <Field label="What you ate"><input value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} maxLength={500} placeholder="Optional" className={inputCls} /></Field>
-        <Field label="When"><input type="datetime-local" value={f.at} onChange={(e) => setF({ ...f, at: e.target.value })} required className={inputCls} /></Field>
+        <Field label="When"><input type="datetime-local" value={f.at} max={tonight} onChange={(e) => setF({ ...f, at: e.target.value })} required className={inputCls} /></Field>
       </div>
       <div className="mt-5 flex gap-2">
         <button type="button" onClick={remove} className={btnGhost + ' !min-h-12'}>Delete</button>
@@ -369,9 +374,9 @@ function EditMeal({ meal: m, onClose }: { meal: Meal; onClose: () => void }) {
 /** Put away any amount (deposit = null), or fix one already made. */
 function EditDeposit({ deposit: d, goalId, onClose }: { deposit: Deposit | null; goalId: string | null; onClose: () => void }) {
   const goals = useRows<Goal>('savings_goals') ?? [];
-  const cur = useProfile()?.currency ?? '';
+  const cur = useProfile()?.currency ?? '', today = local(new Date().toISOString()).slice(0, 10);
   const [f, setF] = useState({ amount: d ? String(d.amount) : '', goal_id: d ? d.goal_id ?? '' : goalId ?? '', day: (d ? local(d.created_at) : local(new Date().toISOString())).slice(0, 10) });
-  const ok = +f.amount > 0 && +f.amount < 1e9 && !!f.day;
+  const ok = +f.amount > 0 && +f.amount < 1e9 && !!f.day && f.day <= today;
   async function save(e: React.FormEvent) {
     e.preventDefault();
     if (!ok) return;
@@ -381,7 +386,7 @@ function EditDeposit({ deposit: d, goalId, onClose }: { deposit: Deposit | null;
     const name = goals.find((g) => g.id === row.goal_id)?.name;
     if (!d) {
       const id = crypto.randomUUID();
-      if (await act(supabase.from('savings_deposits').insert({ id, ...row }), `Put away ${cur}${row.amount.toLocaleString('en-US')}${name ? ' for ' + name : ''}`, () => supabase.from('savings_deposits').delete().eq('id', id))) onClose();
+      if (await act(supabase.from('savings_deposits').insert({ id, ...row }), `Put away ${money(row.amount, cur)}${name ? ' for ' + name : ''}`, () => supabase.from('savings_deposits').delete().eq('id', id))) onClose();
     } else if (await act(supabase.from('savings_deposits').update(row).eq('id', d.id), 'Deposit saved',
       () => supabase.from('savings_deposits').update({ amount: d.amount, goal_id: d.goal_id, created_at: d.created_at }).eq('id', d.id))) onClose();
   }
@@ -393,7 +398,7 @@ function EditDeposit({ deposit: d, goalId, onClose }: { deposit: Deposit | null;
       <div className="mt-4 grid gap-3">
         <div className="grid grid-cols-2 gap-3">
           <Field label={`Amount (${cur})`}><input type="number" min={0.01} step="any" inputMode="decimal" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} required autoFocus={!d} className={inputCls} /></Field>
-          <Field label="Date"><input type="date" value={f.day} onChange={(e) => setF({ ...f, day: e.target.value })} required className={inputCls} /></Field>
+          <Field label="Date"><input type="date" value={f.day} max={today} onChange={(e) => setF({ ...f, day: e.target.value })} required className={inputCls} /></Field>
         </div>
         <Field label="For"><select value={f.goal_id} onChange={(e) => setF({ ...f, goal_id: e.target.value })} className={inputCls}><option value="">This month’s target only</option>{goals.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select></Field>
       </div>

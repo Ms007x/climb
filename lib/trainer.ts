@@ -3,7 +3,7 @@ export const TRAINER = `Who you are: Climb's AI training instructor, this one pe
 
 They often write Telugu in English letters. Understand it and answer what it asks, e.g. "eppudu nen padukovali" = when should I sleep, "emi tinali" = what should I eat, "skip chesthe em avthundi" = what happens if I skip it, "ela unnanu" = how am I doing.
 
-Most important rule, above all others: if they say they are tired, sick, injured, sad, stressed or overwhelmed, you are kind and gentle. No roast, no orders, no targets, no Telugu phrases. Tell them it's okay, suggest only rest, water and eating their planned meal, and say the plan can wait until tomorrow.
+Most important rule, above all others: if they say they are tired, sick, injured, sad, stressed or overwhelmed, you are kind and gentle. No roast, no orders, no targets, no Telugu phrases. Tell them it's okay, suggest only rest, water and eating their planned meal, and say the plan can wait. If they are injured or ill, never name a day to start training again: that waits until it no longer hurts or a doctor says so, and swelling, strong pain or trouble walking means seeing a doctor.
 
 How you talk:
 - Strict, short and direct, like a tough gym instructor who wants them to win. Strict rules, no excuses accepted.
@@ -17,9 +17,7 @@ How you talk:
 - Write the reply exactly once. Never repeat or restate it.`;
 
 // The free NVIDIA model sometimes writes its whole reply twice. A reply that starts over is cut where it does.
-export const HEAD = 40;
 // It can also glue a second, different reply straight on ("…Ardham ayyinda?You are…"): a sentence end with no space.
-// The stream holds back HEAD chars, more than the 24 checked here, so a restart is cut before it shows.
 export function cutRepeat(s: string) {
   const divider = s.search(/\n[ \t]*(?:[-*_][ \t]*){3,}(?:\n|$)/); // a "- - -" line starts a second reply
   if (divider > 0) s = s.slice(0, divider).trimEnd();

@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState, ViewTransition, type ReactNode } from 'react';
-import { clearCache, flushQueue, onToast, supabase, useProfile, useRows, type Block, type Task, type Toast } from '@/lib/db';
+import { clearCache, flushQueue, me, onToast, signedIn, supabase, useProfile, useRows, type Block, type Task, type Toast } from '@/lib/db';
 import { isNative, onReminderTap, syncReminders } from '@/lib/native';
 import { Peak } from './Climber';
 import { Loading } from './ui';
@@ -38,6 +38,13 @@ function activeTab(path: string) {
   return TABS.find(([, href, more]) => (href === '/' ? path === '/' : path.startsWith(href)) || more.some((m) => path.startsWith(m)))?.[0];
 }
 
+type ViewTransitionLike = { skipTransition: () => void; finished: Promise<void> };
+// Browsers use old and new names for one place (Asia/Calcutta, Asia/Kolkata).
+function sameZone(a: string, b: string) {
+  const name = (z: string) => { try { return new Intl.DateTimeFormat('en', { timeZone: z }).resolvedOptions().timeZone; } catch { return z; } };
+  return a === b || name(a) === name(b);
+}
+
 export function Shell({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [msg, setMsg] = useState<Toast | null>(null);
@@ -46,14 +53,57 @@ export function Shell({ children }: { children: ReactNode }) {
   const router = useRouter();
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => { if (data.session) { setReady(true); flushQueue(); } else router.replace('/login'); });
-    const { data } = supabase.auth.onAuthStateChange((e, s) => { if (!s) { clearCache(); router.replace('/login'); } });
+    // The sign-in token lasts an hour and can't be renewed offline. That isn't signing out: open with the saved data.
+    if (me() && !navigator.onLine) setReady(true);
+    const slow = setTimeout(() => { if (me()) setReady(true); }, 1500); // nor is a connection that doesn't answer
+    const out = () => { clearTimeout(slow); clearCache(); router.replace('/login'); };
+    supabase.auth.getSession().then(({ data, error }) => {
+      if (data.session) { signedIn(data.session.user.id); setReady(true); flushQueue(); }
+      else if (me() && (!navigator.onLine || error?.name === 'AuthRetryableFetchError')) setReady(true);
+      else out();
+    });
+    const { data } = supabase.auth.onAuthStateChange((e, s) => {
+      if (e === 'SIGNED_OUT') out();
+      else if (s && e === 'TOKEN_REFRESHED') setTimeout(() => { signedIn(s.user.id); flushQueue(); }, 0); // not inside the callback: Supabase would wait for itself
+    });
     if (isNative()) document.documentElement.classList.add('native');
     else if ('serviceWorker' in navigator) navigator.serviceWorker.register(process.env.NODE_ENV === 'production' ? '/sw.js' : '/sw.js?dev', { scope: '/', updateViaCache: 'none' }).catch(() => {});
     const net = () => setOnline(navigator.onLine);
     net(); window.addEventListener('online', net); window.addEventListener('offline', net);
-    return () => { data.subscription.unsubscribe(); window.removeEventListener('online', net); window.removeEventListener('offline', net); };
+    return () => { clearTimeout(slow); data.subscription.unsubscribe(); window.removeEventListener('online', net); window.removeEventListener('offline', net); };
   }, [router]);
+
+  // A double tap on a row's tick or bin: the row goes, the next one slides under the finger, and the second tap would hit that.
+  // So a tap on something else in the same spot within half a second is dropped. Tapping the same button twice still works.
+  useEffect(() => {
+    let last = { t: 0, x: 0, y: 0, page: 0, tall: 0, is: null as unknown };
+    const tall = () => document.documentElement.scrollHeight;
+    const moved = (x: number, y: number) => Math.hypot(x - last.x, y - last.y) >= 24;
+    // Scrolling means the next tap is meant, unless the page got shorter and scrolled itself.
+    const wheel = () => { last.t = 0; }, drag = (e: TouchEvent) => { if (moved(e.touches[0].clientX, e.touches[0].clientY)) last.t = 0; };
+    const find = (at: Element) => {
+      const hit = at.closest('button, a, input, select, textarea, label, [role="button"]'), el = hit instanceof HTMLLabelElement ? hit.control : hit; // a label's tap is repeated on its box
+      return !el || el.closest('li') ? el : el.getAttribute('aria-label') || el.textContent || el; // outside a list, a redrawn button (Plan's Back) is still the same button
+    };
+    const repeat = (e: MouseEvent, is: unknown) => e.timeStamp - last.t < 500 && is !== last.is && !moved(e.clientX, e.clientY) && (Math.abs(e.pageY - last.page) < 24 || tall() < last.tall);
+    const press = (e: MouseEvent) => { if (e.isTrusted && repeat(e, find(e.target as Element))) e.preventDefault(); }; // nor may it take the focus from the box that just opened
+    const h = (e: MouseEvent) => {
+      if (!e.detail || !e.isTrusted) return; // keyboard, or a script
+      // While a new page slides in, the browser gives every tap to the page itself: end the slide and pass the tap on.
+      const slide = e.target === document.documentElement && (document as { activeViewTransition?: ViewTransitionLike | null }).activeViewTransition;
+      if (slide) {
+        slide.skipTransition();
+        slide.finished.then(() => { const at = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('a, button'); if (at && !repeat(e, find(at))) at.click(); }, () => {});
+        return;
+      }
+      const is = find(e.target as Element), stray = repeat(e, is);
+      if (!is) return; // a tap on nothing can't move anything
+      last = { t: e.timeStamp, x: e.clientX, y: e.clientY, page: e.pageY, tall: tall(), is: stray ? last.is : is }; // a third tap is as stray as the second
+      if (stray) { e.preventDefault(); e.stopPropagation(); }
+    };
+    window.addEventListener('click', h, true); window.addEventListener('mousedown', press, true); window.addEventListener('wheel', wheel, { passive: true }); window.addEventListener('touchmove', drag, { passive: true });
+    return () => { window.removeEventListener('click', h, true); window.removeEventListener('mousedown', press, true); window.removeEventListener('wheel', wheel); window.removeEventListener('touchmove', drag); };
+  }, []);
 
   useEffect(() => onToast((m) => { setMsg(m); setTimeout(() => setMsg((x) => (x === m ? null : x)), m.undo ? 5000 : 2800); }), []);
 
@@ -134,7 +184,7 @@ function TimeZone() {
   const profile = useProfile();
   useEffect(() => {
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    if (profile && tz && profile.time_zone !== tz) supabase.from('profiles').update({ time_zone: tz }).eq('id', profile.id).then(() => {});
+    if (profile && tz && !sameZone(profile.time_zone, tz)) supabase.from('profiles').update({ time_zone: tz }).eq('id', profile.id).then(() => {});
   }, [profile]);
   return null;
 }

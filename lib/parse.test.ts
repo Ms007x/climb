@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { guess, parse } from './parse.ts';
+import { guess, parse, webLink } from './parse.ts';
 
 // Tuesday 1 Dec 2026, 10:00 local
 const now = new Date(2026, 11, 1, 10, 0);
@@ -143,4 +143,115 @@ test('times and dates', () => {
   const sat = new Date(2026, 11, 19, 9, 0);
   assert.equal(at(parse('standup weekdays', 'Task', sat).row.due_at).getDay(), 1);
   assert.equal(parse('dinner 800 calories', 'Meal', mon).row.kcal, 800);
+});
+
+// Phrases a tester typed that came out wrong. Wednesday 23 Dec 2026, 16:10 local.
+const wed = new Date(2026, 11, 23, 16, 10);
+/** What the app would do with it: kind, title, and local "month-day hour:minute". */
+const typed = (t: string) => { const k = guess(t), r = parse(t, k, wed), d = r.row.due_at ?? r.row.starts_at; const x = d ? at(d) : null; return [k, r.row.title ?? r.row.topic ?? r.row.what, x && `${x.getMonth() + 1}-${x.getDate()} ${x.toTimeString().slice(0, 5)}`]; };
+test('times with a dot, dates by name or number, and weekdays that have gone', () => {
+  assert.deepEqual(typed('call mom at 5.30pm'), ['Task', 'Call mom', '12-23 17:30']);
+  assert.deepEqual(typed('submit form on 28 december 5pm'), ['Task', 'Submit form', '12-28 17:00']);
+  assert.deepEqual(typed('exam 5 jan 10am'), ['Task', 'Exam', '1-5 10:00']);
+  assert.equal(at(parse('exam 5 jan 10am', 'Task', wed).row.due_at).getFullYear(), 2027);
+  assert.deepEqual(typed('exam 28/12 10am'), ['Task', 'Exam', '12-28 10:00']);
+  assert.deepEqual(typed('dentist jan 5th'), ['Task', 'Dentist', '1-5 18:00']);
+  assert.deepEqual(typed('standup wednesday 9am'), ['Task', 'Standup', '12-30 09:00']);
+  assert.deepEqual(typed('gym wednesday 6pm'), ['Task', 'Gym', '12-23 18:00']);
+  assert.deepEqual(typed('gym tomorrow morning'), ['Task', 'Gym', '12-24 09:00']);
+  assert.deepEqual(typed('movie tomorrow evening at 8'), ['Task', 'Movie', '12-24 20:00']);
+  assert.deepEqual(typed('standup weekdays 9:30'), ['Task', 'Standup', '12-24 09:30']);
+  for (const t of ['call support 24/7', 'buy 1/2 kg paneer', 'march past practice']) assert.equal(parse(t, 'Task', wed).row.due_at, null, t);
+  assert.equal(at(parse('call mom jan 5pm', 'Task', wed).row.due_at).getHours(), 17); // 5pm, not the 5th
+});
+test('"in 30 min" is a reminder, and rings then', () => {
+  assert.deepEqual(typed('call mom in 30 min'), ['Task', 'Call mom', '12-23 16:40']);
+  const p = parse('call mom in 2 hours', 'Task', wed).row;
+  assert.equal(p.remind_at, p.due_at);
+  assert.equal(guess('study os 30 min'), 'Study');
+});
+test('blocks with "to"; the same time twice is 12 hours, never 24', () => {
+  assert.deepEqual(typed('gym 6pm to 7pm'), ['Block', 'Gym', '12-23 18:00']);
+  assert.equal(at(parse('gym 6.30pm to 7.30pm', 'Block', wed).row.ends_at).toTimeString().slice(0, 5), '19:30');
+  const r = parse('shift 9-9', 'Block', wed).row;
+  assert.deepEqual([at(r.starts_at).getHours(), at(r.ends_at).getHours()], [9, 21]);
+  assert.equal(parse('x 9pm-9pm', 'Block', wed).ok, false);
+  assert.equal(at(parse('nap 9:30-9:45', 'Block', wed).row.ends_at).getHours(), 9);
+  assert.equal(guess('read 5 to 10 pages'), 'Study');
+});
+test('glasses that aren’t water, and "1h30m"', () => {
+  assert.equal(guess('glass repair'), 'Task');
+  assert.equal(guess('new glasses 2000'), 'Expense');
+  for (const t of ['a glass', '3 glasses', 'glass of water']) assert.equal(guess(t), 'Water', t);
+  assert.equal(parse('study os 1h30m', 'Study', wed).row.minutes, 90);
+});
+test('links: a real address or nothing', () => {
+  assert.equal(webLink('youtube.com/watch?v=1'), 'https://youtube.com/watch?v=1');
+  assert.equal(webLink(' http://a.co '), 'http://a.co');
+  for (const t of ['hello world', 'https://not a link at all', 'notalink', '']) assert.equal(webLink(t), null, t);
+});
+test('amounts and numbers typed oddly', () => {
+  assert.deepEqual([parse('petrol 101.255', 'Expense', wed).row.amount, parse('petrol 101.255', 'Expense', wed).row.what], [101.26, 'Petrol']);
+  assert.equal(parse('dosa 300.5 kcal', 'Meal', wed).row.kcal, 301);
+  assert.equal(parse('dosa 300.5 kcal', 'Meal', wed).row.note, 'dosa');
+  assert.equal(parse('breakfast -200 kcal', 'Meal', wed).ok, false);
+  assert.equal(parse('save for iphone 15 2000', 'Saving', wed).row.amount, 2000);
+  assert.equal(parse('save 500 for iphone 15', 'Saving', wed).row.amount, 500);
+  assert.equal(guess('movie ticket 300 yesterday'), 'Expense');
+  const m = parse('movie ticket 300 yesterday', 'Expense', wed).row;
+  assert.deepEqual([m.what, m.amount, at(m.spent_at).getDate()], ['Movie ticket', 300, 22]);
+  for (const t of ['500ml', '1.5 l', '750 ml']) assert.equal(guess(t), 'Water', t);
+  assert.equal(parse('1.5 l', 'Water', wed).row.glasses, 6);
+  for (const t of ['0 glasses', '-3 glasses']) assert.equal(parse(t, 'Water', wed).ok, false, t);
+});
+test('what the second round of testing typed', () => {
+  // Wednesday 23 Dec 2026, 16:57
+  const w = new Date(2026, 11, 23, 16, 57), due = (t: string) => { const p = parse(t, 'Task', w).row, d = new Date(p.due_at as string); return `${p.title}: ${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
+  const kinds: [string, string][] = [['pay rent monthly on 31', 'Task'], ['rent every month 1st', 'Task'], ['deep work 9 to 11', 'Block'], ['gym 6 to 7 tomorrow', 'Block'], ['read chapter 3 to 5', 'Study'], ['meeting 31/12/2026', 'Task'],
+    ['buy 6 glasses 900', 'Expense'], ['water tanker 800', 'Expense'], ['two glasses water', 'Water'], ['a glass', 'Water'], ['drink water every 2 hours', 'Task'], ['protein powder 2500', 'Expense'], ['protein shake 25g protein', 'Meal'],
+    ['call mom after 2 hours', 'Task'], ['chai 20 rs', 'Expense'], ['auto 80 rupees', 'Expense'], ['chai rs. 20', 'Expense'], ['spent 300 on groceries', 'Expense'], ['paid 500 to ravi', 'Expense'], ['laptop 1.2 lakh', 'Expense'], ['coffee 120 today', 'Expense'], ['gym 6 today', 'Task'], ['call 9876543210', 'Task']];
+  for (const [t, k] of kinds) assert.equal(guess(t), k, t);
+  assert.notEqual(guess('a glass of milk'), 'Water');
+  assert.equal(due('meeting wednesday morning'), 'Meeting: 30/12/2026 9:00');
+  assert.equal(due('dentist tomorrow 4:30'), 'Dentist: 24/12/2026 16:30');
+  assert.equal(due('train tomorrow 04:30'), 'Train: 24/12/2026 4:30');
+  assert.equal(due('run tomorrow morning at 6'), 'Run: 24/12/2026 6:00');
+  assert.equal(due('doctor sunday 11'), 'Doctor: 27/12/2026 11:00');
+  assert.equal(due('party tonight 8'), 'Party: 23/12/2026 20:00');
+  assert.equal(due('call mom 28 december morning'), 'Call mom: 28/12/2026 9:00');
+  assert.equal(due('exam dec 5 2027'), 'Exam: 5/12/2027 18:00');
+  assert.equal(due('meeting 31/12/2026'), 'Meeting: 31/12/2026 18:00');
+  assert.equal(due('rent every month 1st'), 'Rent: 1/1/2027 18:00');
+  assert.equal(due('pay rent monthly on 31'), 'Pay rent: 31/12/2026 18:00');
+  for (const t of ['read 1/3 of book', 'buy 1/4 kg paneer', 'read 2nd chapter']) { const r = parse(t, 'Task', w).row; assert.equal(r.due_at, null, t); assert.equal((r.title as string).toLowerCase(), t); }
+  const spent = (t: string) => { const r = parse(t, 'Expense', w).row; return r.what + ' ' + r.amount; };
+  assert.deepEqual(['chai 20 rs', 'spent 300 on groceries', 'paid 500 to ravi', 'laptop 1.2 lakh', 'coffee 120 today'].map(spent), ['Chai 20', 'Groceries 300', 'Ravi 500', 'Laptop 120000', 'Coffee 120']);
+  assert.equal(parse('refund -20 rs', 'Expense', w).ok, false);
+  assert.equal(parse('two glasses water', 'Water', w).row.glasses, 2);
+  assert.equal(parse('save 500 for trip 2027', 'Saving', w).row.amount, 500);
+  assert.equal(parse('save 2025', 'Saving', w).row.amount, 2025);
+  assert.equal(at(parse('gym tomorrow morning 6-7', 'Block', w).row.starts_at).getHours(), 6);
+  for (const t of ['12.30', '1.5', 'mailto:a@b.com', 'user@gmail.com', 'chapter3.pdf']) assert.equal(webLink(t), null, t);
+  assert.equal(webLink('a.co/chapter3.pdf'), 'https://a.co/chapter3.pdf');
+});
+test('what the last round of testing typed', () => {
+  const w = new Date(2026, 11, 23, 16, 57), due = (t: string) => { const p = parse(t, 'Task', w).row, d = new Date(p.due_at as string); return `${p.title}: ${d.getDate()}/${d.getMonth() + 1} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
+  const kinds: [string, string][] = [['water bottle 40', 'Expense'], ['water can 60', 'Expense'], ['call 98765 43210', 'Task'], ['call +91 98765 43210', 'Task'], ['lunch with mom tomorrow 1pm', 'Task'], ['call dad after lunch', 'Task'], ['ate lunch at 1pm', 'Meal'], ['lunch', 'Meal'],
+    ['slept 7 hours', 'Task'], ['call home 10 min', 'Task'], ['submit form by 5', 'Task'], ['wake up 5', 'Task'], ['coffee 120/-', 'Expense'], ['gave 200 to amma', 'Expense'], ['room rent 6500 paid', 'Expense'], ['save contact of plumber', 'Task'], ['save 200', 'Saving']];
+  for (const [t, k] of kinds) assert.equal(guess(t), k, t);
+  assert.equal(due('wake up at 5 tomorrow'), 'Wake up: 24/12 5:00');
+  assert.equal(due('wake up 5'), 'Wake up: 24/12 5:00');
+  assert.equal(due('wake up 5:30 tomorrow'), 'Wake up: 24/12 5:30');
+  assert.equal(due('haircut sunday 11.30'), 'Haircut: 27/12 11:30');
+  assert.equal(due('submit form by 6'), 'Submit form: 23/12 18:00');
+  const r = parse('gave 200 to amma', 'Expense', w).row; assert.deepEqual([r.what, r.amount], ['Amma', 200]);
+  assert.equal(parse('coffee 120/-', 'Expense', w).row.amount, 120);
+});
+test('an amount after a date is money spent, and food named today is a meal', () => {
+  const w = new Date(2026, 11, 23, 15, 30);
+  for (const [t, amount] of [['petrol 22/12 500', 500], ['rent 1 dec 15000', 15000], ['milk 20 dec 60', 60], ['netflix 5/12 649', 649], ['uber on 20th 300', 300], ['uber on 20th ₹300', 300], ['chai 22/12 20', 20]] as const) {
+    assert.equal(guess(t), 'Expense', t); assert.equal(parse(t, 'Expense', w).row.amount, amount, t);
+  }
+  for (const t of ['doctor 28 dec 11', 'train 28 dec 18.30', 'meeting 28/12 17:30', 'exam dec 5 2027', 'exam on 5th', 'rent every month 1st 15000', 'submit project 28 dec', 'cook dinner tonight', 'dinner with mom tonight', 'lunch today at 1', 'dinner tomorrow pizza']) assert.equal(guess(t), 'Task', t);
+  for (const t of ['lunch today rice and dal', 'dinner tonight pizza', 'today lunch rice']) assert.equal(guess(t), 'Meal', t);
 });

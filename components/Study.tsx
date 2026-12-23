@@ -120,7 +120,7 @@ export function StudyCard({ course, lessons, status, reload }: { course: Course;
       </div>
       {course.per_day > 0 && (
         <>
-          <p className="mt-1 text-sm text-ink2">{left.length ? `${left.length} lessons left${end ? `, done by ${nice(end)} at this pace` : ''}. Lessons finish only by passing the quiz.` : 'Every lesson is done.'}</p>
+          <p className="mt-1 text-sm text-ink2">{left.length ? `${left.length} ${left.length === 1 ? 'lesson' : 'lessons'} left${end ? `, done by ${nice(end)} at this pace` : ''}. Lessons finish only by passing the quiz.` : 'Every lesson is done.'}</p>
           {part.length > 0 && (
             <div className="mt-3 rounded-2xl bg-sky p-3">
               <p className="text-sm font-bold">{st?.passed ? 'Passed today. Tomorrow:' : 'Today’s syllabus'}</p>

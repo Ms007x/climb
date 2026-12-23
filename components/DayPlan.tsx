@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { useState } from 'react';
-import { act, supabase, type DayPlan as Plan, type Food, type PlanItem, type Profile } from '@/lib/db';
+import { act, supabase, toast, type DayPlan as Plan, type Food, type PlanItem, type Profile } from '@/lib/db';
 import { gramsFor, macrosOf, type Macros } from '@/lib/foods';
 import { planEditable, type Slots } from '@/lib/schedule';
 import { Card, btnGhost, inputCls } from './ui';
@@ -17,15 +17,15 @@ export function ItemsEditor({ items, foods, onChange, disabled }: { items: PlanI
     e.preventDefault();
     if (!food || !(+amount > 0)) return;
     const grams = gramsFor(food, +amount, food.piece_g ? unit : 'g');
-    if (!(grams >= 1 && grams <= 5000)) return;
+    if (!(grams >= 1 && grams <= 5000)) return toast('One food can be 1 to 5,000 g.');
     onChange([...items, { food_id: food.id, name: food.name, grams }]); setAmount('');
   }
   return (
     <div>
       <ul>
         {items.map((it, i) => (
-          <li key={i} className="flex min-h-11 items-center justify-between gap-2 border-b border-sky text-[15px] last:border-0">
-            <span>{it.name}, {it.grams} g</span>
+          <li key={items.length + '-' + i} className="flex min-h-11 items-center justify-between gap-2 border-b border-sky text-[15px] last:border-0">
+            <span className="min-w-0 [overflow-wrap:anywhere]">{it.name}, {it.grams} g</span>
             {!disabled && <button type="button" onClick={() => onChange(items.filter((_, j) => j !== i))} aria-label={`Remove ${it.name}`} className="min-h-11 px-2 text-sm text-ink3 underline">Remove</button>}
           </li>
         ))}
@@ -54,7 +54,7 @@ export function DayPlan({ profile, plans, foods, date, min, goal }: { profile: P
   const written = plans.some((p) => p.items.length);
   const late = !planEditable(profile as Slots, 2, min); // both meals fixed: nothing left to write today
   return (
-    <Card className="mt-4" label="Today's plan" lamp={!written && !late} say={written ? 'Plan’s set. Eat what you wrote.' : late ? 'Today’s plan is closed. Write tomorrow’s in the morning.' : 'Write today’s plan before Meal 1. It locks when the meal starts.'}>
+    <Card className="mt-4" label="Today's plan" lamp={!written && !late} say={written ? 'Plan’s set. Eat what you wrote.' : late ? 'Today’s plan is closed. Write tomorrow’s in the morning.' : planEditable(profile as Slots, 1, min) ? 'Write today’s plan before Meal 1. It locks when the meal starts.' : 'Meal 1 is fixed now. You can still plan Meal 2 before it opens.'}>
       <b>Today’s plan</b>
       {([1, 2] as const).map((n) => {
         const open = planEditable(profile as Slots, n, min);

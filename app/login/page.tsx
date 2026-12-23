@@ -1,7 +1,7 @@
 'use client';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { supabase } from '@/lib/db';
+import { friendly, supabase } from '@/lib/db';
 import { Climber } from '@/components/Climber';
 import { Field, btnCls, inputCls } from '@/components/ui';
 
@@ -21,7 +21,7 @@ export default function Login() {
       ? await supabase.auth.signInWithPassword({ email, password })
       : await supabase.auth.signUp({ email, password, options: { emailRedirectTo: location.origin } });
     setBusy(false);
-    if (error) return setMsg(error.message);
+    if (error) return setMsg(friendly(error.message));
     if (data.session) router.replace('/');
     else setMsg('Check your email to confirm the account, then sign in here.');
   }

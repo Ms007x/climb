@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import { act, supabase, useProfile, useRows, type Deposit, type Goal } from '@/lib/db';
+import { act, supabase, useProfile, useRows, useToday, type Deposit, type Goal } from '@/lib/db';
 import { daysInMonth, money, monthName, shortDate, startOfMonth } from '@/lib/time';
 import { FillPeak, Steps } from '@/components/charts';
 import { Card, Empty, Field, Loading, PageHead, Switch, btnCls, btnGhost, inputCls } from '@/components/ui';
@@ -11,6 +11,7 @@ const lastPut = new Map<string, number>(); // per button: a double tap is one de
 export default function Savings() {
   const [all, setAll] = useState(false); // Recent shows 8 until asked for the rest
   const profile = useProfile();
+  useToday(); // the month and its days left roll over at midnight
   const goals = useRows<Goal>('savings_goals', { order: 'created_at' });
   const deposits = useRows<Deposit>('savings_deposits');
   const [adding, setAdding] = useState(false);
@@ -48,7 +49,7 @@ export default function Savings() {
       <Card className="mt-4" label="This month" lamp={left > 0 || !goals.length} say={left ? `${money(left, cur)} to go this month. About ${money(Math.ceil(left / Math.max(daysLeft / 7, 1)), cur)} a week does it.` : 'Monthly target reached. Anything more is a bonus.'}>
         <div className="flex items-baseline justify-between"><b>{monthName()} target</b><span className="sign text-[26px]">{money(monthSaved, cur)} of {money(target, cur)}</span></div>
         <div className="mt-3"><Steps value={monthSaved} max={target} n={10} label={`${monthSaved} of ${target} saved this month`} /></div>
-        <p className="mt-3 text-sm text-ink2">{left ? `${money(left, cur)} to go, ${daysLeft} days left. About ${money(Math.ceil(left / Math.max(daysLeft / 7, 1)), cur)} a week.` : 'Monthly target reached. Anything more is a bonus.'}</p>
+        <p className="mt-3 text-sm text-ink2">{left ? `${money(left, cur)} to go, ${daysLeft} ${daysLeft === 1 ? 'day' : 'days'} left. About ${money(Math.ceil(left / Math.max(daysLeft / 7, 1)), cur)} a week.` : 'Monthly target reached. Anything more is a bonus.'}</p>
         <div className="mt-3 flex flex-wrap gap-2">
           <button onClick={() => put(null)} className={btnGhost}>+{money(step, cur)} to the month only</button>
           <button onClick={() => openEdit({ deposit: null })} className={btnGhost + ' !border-line'}>Other amount</button>
@@ -88,7 +89,7 @@ export default function Savings() {
               </button>
               <div className="flex flex-col gap-1">
                 <button onClick={() => put(g)} aria-label={`Add ${money(step, cur)} to ${g.name}`} className={btnGhost}>+{money(step, cur)}</button>
-                <button onClick={() => openEdit({ deposit: null, goalId: g.id })} aria-label={`Add another amount to ${g.name}`} className="min-h-9 text-sm text-ink2 underline">Other</button>
+                <button onClick={() => openEdit({ deposit: null, goalId: g.id })} aria-label={`Add another amount to ${g.name}`} className="min-h-11 px-3 text-sm text-ink2 underline">Other</button>
               </div>
             </li>
           );

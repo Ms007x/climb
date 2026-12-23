@@ -16,6 +16,7 @@ test('missing inputs are named', () => assert.deepEqual(
 test('a suggestion explains itself', () => { const r = suggestCalories(base); assert.ok('why' in r && /0\.5 kg a week/.test(r.why)); });
 test('macros: protein 1.6×goal, fat 25%, carbs rest', () => assert.deepEqual(macroGoals(2000, 72, 80), { protein: 115, fat: 56, carbs: 260 }));
 test('macros fall back to current weight', () => assert.equal(macroGoals(2000, null, 80).protein, 128));
+test('without any weight the protein goal stays as it is, never zero', () => assert.deepEqual(macroGoals(2000, null, null, 90), { protein: 90, fat: 56, carbs: 285 }));
 test('step goal avg+1000 within 6000..10000', () => {
   assert.equal(stepGoal(null), 6000); assert.equal(stepGoal(4000), 6000); assert.equal(stepGoal(7200), 8200); assert.equal(stepGoal(12000), 10000);
 });

@@ -48,7 +48,7 @@ export default function Learn() {
         </div>
       </Card>
 
-      <Link href="/focus" data-lamp={studiedToday && nextCourse ? undefined : ''} data-say={studiedToday ? `${daily[13]} minutes today. Another 25 keeps the streak warm.` : streak ? `Nothing yet today. 25 minutes keeps your ${streak}-day streak alive.` : 'Nothing yet today. Start with 25 minutes.'} className="press mt-3 flex min-h-14 items-center justify-center rounded-full bg-lamp text-[17px] font-bold text-snow">Start a focus session</Link>
+      <Link href="/focus" data-lamp={studiedToday && nextCourse ? undefined : ''} data-say={studiedToday ? `${daily[13]} ${daily[13] === 1 ? 'minute' : 'minutes'} today. Another 25 keeps the streak warm.` : streak ? `Nothing yet today. 25 minutes keeps your ${streak}-day streak alive.` : 'Nothing yet today. Start with 25 minutes.'} className="press mt-3 flex min-h-14 items-center justify-center rounded-full bg-lamp text-[17px] font-bold text-snow">Start a focus session</Link>
 
       <h2 className="sign mt-7 text-3xl">Your mountains</h2>
       {courses.length === 0 && <Empty>No courses yet. Add the first one below.</Empty>}
@@ -59,7 +59,7 @@ export default function Learn() {
           const mins = sessions.filter((s) => s.course_id === c.id && s.started_at >= week).reduce((a, s) => a + s.minutes, 0);
           return (
             <Link key={c.id} href={`/course?id=${c.id}`} data-lamp={studiedToday && c === nextCourse ? '' : undefined}
-              data-say={ls.length === done ? (ls.length ? `${c.title}: every lesson done. Summit.` : `${c.title} has no lessons yet. Add the first one.`) : `${c.title}: ${ls.length - done} lessons left. Next is ${ls.find((l) => !l.done)!.title}.`}
+              data-say={ls.length === done ? (ls.length ? `${c.title}: every lesson done. Summit.` : `${c.title} has no lessons yet. Add the first one.`) : `${c.title}: ${ls.length - done} ${ls.length - done === 1 ? 'lesson' : 'lessons'} left. Next is ${ls.find((l) => !l.done)!.title}.`}
               className="press flex items-center gap-4 rounded-3xl bg-card p-4">
               <FillPeak frac={ls.length ? done / ls.length : 0} id={'cp' + i} size={60} />
               <div className="min-w-0">

@@ -6,7 +6,7 @@ A personal tracker that turns your day into a climb. One minute of study = one m
 - **Learn:** courses split into camps and lessons, a focus timer, a library of links and notes, and study insights.
 - **Money and Savings:** expenses, monthly budget, savings goals and deposits.
 - **Fuel:** meals, protein and water.
-- **Coach:** an AI money coach that reads your numbers. It uses free AI providers in turn (Groq, Gemini, OpenRouter, Mistral). If one fails mid-answer, the next one finishes it, and every question is logged.
+- **Coach:** an AI trainer that looks up any day you ask about, adds tasks and expenses when you tell it to, and remembers lasting facts about you. It uses free AI providers in turn (Gemini, Groq, OpenRouter, Mistral, NVIDIA). If one fails, the next takes over without saving anything twice. Every question is logged.
 - **Headlamp look:** light by day, dark by night. Every change can be undone, and edits made offline sync later.
 
 Runs as a web app (PWA) and as native iPhone and Mac apps. Hosting is free: Supabase free tier for data and sign-in, Vercel Hobby or an Oracle free server for the app.
@@ -37,6 +37,7 @@ npm run mac      # build + install ~/Applications/Climb.app (Apple Silicon)
 - **First iPhone launch:** go to Settings → General → VPN & Device Management, trust your Apple ID, then open Climb.
 - **Free Apple ID:** the iPhone install stops opening after 7 days. Run `npm run iphone` again. Your data stays in the database, so nothing is lost.
 - **Database address:** set by `NATIVE_SUPABASE_URL` in `.env.local`. Right now it's this Mac's network name, so the phone only syncs on the same Wi-Fi while the Mac is awake and `npx supabase start` is running. To use it anywhere, create the free Supabase cloud project (below). Then set `NATIVE_SUPABASE_URL` to its URL, set `NEXT_PUBLIC_SUPABASE_ANON_KEY` to its anon key, and run both commands again.
+- **Server address:** the coach, the AI brief, meal photos and quizzes run on the server, not in the app. Set `NATIVE_API_URL` in `.env.local` to where it runs (`http://your-mac.local:3000`, or your public address), then run the command again. Without it those features say they need the server.
 - **Xcode:** `npm run ios` opens the project.
 
 ## Put it online on your own server (Oracle Cloud free tier)
@@ -99,7 +100,7 @@ Anything more than 6 hours late is skipped rather than sent.
 - `components/`: the climber, charts and shared UI.
 - `lib/parse.ts`: the Quick add parser, with tests.
 - `lib/db.ts`: Supabase client, plus `useRows`, which keeps lists live across devices.
-- `app/api/coach`: the AI coach and its provider fallback chain.
+- `app/api/coach`: the AI coach's prompt and route. `lib/harness.ts` runs the loop (tools, fallback, reply check); `lib/coachTools.ts` holds the tools and what they may do.
 - `app/api/push/*`: push test and the every-minute tick.
 - `public/sw.js`: service worker.
 - `supabase/migrations`: schema. Every table is private to its owner (row-level security).

@@ -6,6 +6,15 @@ import type { Block, Task } from './db';
 
 export const isNative = () => Capacitor.isNativePlatform();
 
+// The native app is only the screens: its /api calls go to the server it was built for (NATIVE_API_URL, see scripts/native.sh).
+const SERVER = process.env.NEXT_PUBLIC_API_URL ?? '';
+/** Where the server's routes live; '' in a native build that wasn't given a server. */
+export const serverUrl = () => SERVER || (typeof location === 'undefined' || isNative() ? '' : location.origin);
+/** Call one of our own server routes. Without a server the native app would get its own index.html back, so say what's wrong instead. */
+export const api = (path: string, init: RequestInit) => (isNative() && !SERVER
+  ? Promise.resolve(new Response('This needs the Climb server, and this build has no address for it. Set NATIVE_API_URL and install the app again.', { status: 503 }))
+  : fetch(SERVER + path, init).catch(() => { throw new Error('Climb couldn’t be reached. Check your connection and try again.'); }));
+
 export function tap() {
   if (isNative()) Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
 }

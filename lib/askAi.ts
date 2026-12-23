@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { supabase } from './db';
 import { localDays } from './ai-facts';
+import { api } from './native';
 
 type Kind = 'brief' | 'review' | 'meal' | 'food';
 
@@ -24,7 +25,7 @@ export function askAi<T>(kind: Kind, text?: string): Promise<T> {
 
 async function request(kind: Kind, text?: string) {
   const { data } = await supabase.auth.getSession();
-  const res = await fetch('/api/ai', {
+  const res = await api('/api/ai', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + data.session?.access_token },
     body: JSON.stringify({ kind, text, tzOffset: new Date().getTimezoneOffset() }),
@@ -62,7 +63,7 @@ export async function mealApi<T>(body: Record<string, unknown>): Promise<T> {
 }
 async function meal<T>(body: Record<string, unknown>): Promise<T> {
   const { data } = await supabase.auth.getSession();
-  const res = await fetch('/api/meal', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + data.session?.access_token }, body: JSON.stringify(body) });
+  const res = await api('/api/meal', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + data.session?.access_token }, body: JSON.stringify(body) });
   if (!res.ok) throw new Error((await res.text()) || 'Couldn’t save that meal.');
   return res.json();
 }
@@ -73,7 +74,7 @@ export async function studyApi<T>(body: Record<string, unknown>): Promise<T> {
 }
 async function study<T>(body: Record<string, unknown>): Promise<T> {
   const { data } = await supabase.auth.getSession();
-  const res = await fetch('/api/study', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + data.session?.access_token }, body: JSON.stringify(body) });
+  const res = await api('/api/study', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + data.session?.access_token }, body: JSON.stringify(body) });
   if (!res.ok) throw new Error((await res.text()) || 'Something went wrong. Try again.');
   return res.json();
 }

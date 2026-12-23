@@ -50,6 +50,10 @@ a, button { touch-action: manipulation; }
 .sign { font-family: var(--font-sign); font-weight: 800; letter-spacing: 0.005em; line-height: 0.95; }
 :focus-visible { outline: 2px solid var(--color-summit); outline-offset: 3px; }
 input, select, textarea { font-size: 16px; } /* stops iOS zooming on focus */
+/* iPhone Safari sizes its own date and time boxes to their text and ignores the width they're given, so they ran over the next field.
+   Without its styling they follow the field; the value then needs lining up again. */
+input:is([type="date"], [type="time"], [type="datetime-local"]) { -webkit-appearance: none; appearance: none; min-width: 0; }
+input::-webkit-date-and-time-value { text-align: left; min-height: 1.5em; }
 
 @keyframes rise { from { transform: translateY(100%); } }
 @keyframes fade { from { opacity: 0; } }
@@ -93,7 +97,7 @@ input, select, textarea { font-size: 16px; } /* stops iOS zooming on focus */
 /* ---- Headlamp: the lit card glows warm; the light lives on the card, so it scrolls with it natively. */
 /* Inverted cards (brief, weekly review) would glare white at night: lift them to slate instead. */
 html.night .card-dark { background: #2A3352; color: var(--color-granite); }
-html.night [data-lit] { color: #FFF6E6; }
+html.night [data-lit]:not(.bg-lamp) { color: #FFF6E6; } /* the lamp-coloured button keeps its dark text */
 html.night section[data-lit] { box-shadow: 0 0 0 1px rgba(255,212,138,.35), 0 0 36px -6px rgba(255,200,120,.35); }
 /* Rows and links have square edges: a soft rounded wash instead of a ring. */
 html.night :not(section)[data-lit] { background-image: linear-gradient(rgba(255,212,138,.07), rgba(255,212,138,.07)); box-shadow: 0 0 0 8px rgba(255,212,138,.07); }

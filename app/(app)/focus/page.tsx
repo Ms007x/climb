@@ -20,7 +20,7 @@ export default function Focus() {
   // Another tab started, paused or finished the timer: follow it, so it's never logged twice.
   useEffect(() => { const h = (e: StorageEvent) => { if (e.key === KEY) setRun(load()); }; addEventListener('storage', h); return () => removeEventListener('storage', h); }, []);
 
-  const ms = run.carried + (run.startedAt ? now - run.startedAt : 0);
+  const ms = run.carried + (run.startedAt ? Math.max(0, now - run.startedAt) : 0); // the clock ticks once a second, so it can be behind the start
   const mins = Math.floor(ms / 6e4), secs = Math.floor(ms / 1000) % 60;
   const running = run.startedAt !== null, started = running || run.carried > 0;
   const holds = 30, lit = mins % holds, lap = Math.floor(mins / holds);
@@ -31,9 +31,9 @@ export default function Focus() {
     const course = courses.find((c) => c.id === run.courseId), was = run, id = crypto.randomUUID();
     set({ ...idle, courseId: course?.id ?? null }); // clear first: a double tap or another tab finds nothing left to log
     const ok = await act(supabase.from('study_sessions').insert({
-      id, minutes, course_id: course?.id ?? null, topic: was.topic.trim() || course?.title || 'Focus',
+      id, minutes, course_id: course?.id ?? null, topic: was.topic.trim().slice(0, 500) || course?.title || 'Focus',
       started_at: new Date(Date.now() - minutes * 6e4).toISOString(),
-    }), `+${minutes} m. Nice climb.`, () => { set(was); return supabase.from('study_sessions').delete().eq('id', id); });
+    }), `+${minutes} m. Nice climb.`, () => { const r = load(); if (r.startedAt === null && !r.carried) set(was); return supabase.from('study_sessions').delete().eq('id', id); });
     if (!ok) set(was);
   }
 
@@ -50,7 +50,7 @@ export default function Focus() {
             </select>
           </label>
           <label className="text-[15px] text-ink2">What are you working on?
-            <input value={run.topic} onChange={(e) => set({ ...run, topic: e.target.value })} placeholder="Chapter 3, practice problems…" className={inputCls + ' mt-1.5'} />
+            <input value={run.topic} maxLength={500} onChange={(e) => set({ ...run, topic: e.target.value })} placeholder="Chapter 3, practice problems…" className={inputCls + ' mt-1.5'} />
           </label>
         </div>
       )}
@@ -74,7 +74,7 @@ export default function Focus() {
       <div className="mt-6 grid gap-3">
         {!running
           ? <button onClick={() => set({ ...run, startedAt: Date.now() })} className={btnCls + ' !min-h-14 text-[17px]'}>{started ? 'Back on the wall' : 'Start climbing'}</button>
-          : <button onClick={() => set({ ...run, startedAt: null, carried: ms })} className="press min-h-14 rounded-full bg-lamp text-[17px] font-bold text-snow">Take a breather</button>}
+          : <button onClick={() => set({ ...run, startedAt: null, carried: Math.max(1, run.carried + Date.now() - run.startedAt!) })} className="press min-h-14 rounded-full bg-lamp text-[17px] font-bold text-snow">Take a breather</button>}
         {started && (
           <div className="grid grid-cols-2 gap-3">
             <button onClick={finish} className={btnGhost + ' !min-h-12'}>Finish and log {Math.min(720, Math.max(1, Math.round(ms / 6e4)))} min</button>
