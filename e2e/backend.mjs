@@ -127,6 +127,32 @@ await A.from('tasks').update({ due_at: fromIndia('2027-01-20T07:00') }).eq('id',
 await A.from('tasks').update({ done_at: null }).eq('id', gym.id);
 check((await A.from('tasks').select('id').eq('id', copy2.id)).data.length === 1, 'unticking keeps a copy whose date you changed');
 
+// Deleting a daily course and undoing it (the same calls as the course page) must not reset its quizzes. It is 8 in the morning for this person, when a daily course may be deleted.
+{
+  const Q = await user(), id = (await Q.auth.getUser()).data.user.id, svc = createClient(URL_, env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+  const off = ((8 - new Date().getUTCHours() + 36) % 24) - 12, zone = off ? `Etc/GMT${off > 0 ? '-' : '+'}${Math.abs(off)}` : 'UTC';
+  await Q.from('profiles').update({ time_zone: zone }).eq('id', id);
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(new Date()), token = (await Q.auth.getSession()).data.session.access_token;
+  const status = async () => (await (await fetch((process.env.BASE || 'http://localhost:3000') + '/api/study', { method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: '{"action":"status"}' })).json()).courses;
+  const make = async (title, passed) => {
+    const c = (await Q.from('courses').insert({ title, per_day: 1 }).select().single()).data, l = (await Q.from('lessons').insert({ course_id: c.id, title: 'one' }).select().single()).data;
+    const { error } = await svc.from('study_quizzes').insert({ user_id: id, course_id: c.id, day, lesson_ids: [l.id], questions: [], answers: [], score: passed ? 5 : 1, passed }); if (error) throw error;
+    return [c, l];
+  };
+  const [failed, l1] = await make('Failed today', false), [done, l2] = await make('Passed today', true), before = await status();
+  for (const [c, l] of [[failed, l1], [done, l2]]) {
+    const gone = await Q.from('courses').delete().eq('id', c.id).select(); if (gone.data?.length !== 1) throw new Error('course not deleted: ' + gone.error?.message);
+    await Q.from('courses').insert({ ...c, per_day: 0 }); await Q.from('lessons').insert(l); await Q.from('courses').update({ per_day: 1 }).eq('id', c.id);
+  }
+  const after = await status();
+  check(before[failed.id]?.wait > 0 && after[failed.id]?.wait > 0 && !after[failed.id].passed, 'deleting a daily course and undoing it keeps the failed attempt and the wait');
+  check(before[done.id]?.passed && after[done.id]?.passed === true, 'and keeps today’s pass');
+  check(!(await Q.from('lessons').update({ done: true }).eq('id', l2.id)).error && !!(await Q.from('lessons').update({ done: true }).eq('id', l1.id)).error, 'the passed lesson can be ticked again, the failed one can’t');
+  check(!(await Q.from('study_quizzes').select('*')).data?.length && !(await B.from('study_quizzes').select('*')).data?.length, 'nobody can read quizzes from the app');
+  await svc.from('courses').update({ per_day: 0 }).eq('user_id', id); // the morning rule also stops the database removing an account with a daily course
+  check(!(await svc.auth.admin.deleteUser(id)).error && (await svc.from('study_quizzes').select('id').eq('user_id', id)).data.length === 0, 'deleting the account removes its quizzes');
+}
+
 const { data: due } = await A.from('tasks').insert({ title: 'Reminder test', remind_at: new Date(Date.now() - 5000).toISOString() }).select().single();
 let fired = false;
 for (let i = 0; i < 16 && !fired; i++) { await new Promise((r) => setTimeout(r, 5000)); fired = (await A.from('tasks').select('reminded').eq('id', due.id)).data[0].reminded; }
